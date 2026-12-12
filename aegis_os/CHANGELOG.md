@@ -3,6 +3,15 @@
 Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
 quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
 
+## 0.8.3
+
+- **Drivers de video universales (libres):** al arrancar, AegisOS lee el fabricante de la GPU (Intel, AMD, NVIDIA) y carga solo su modulo (i915, amdgpu/radeon, nouveau). Antes cargaba todos y nouveau ni venia en la ISO.
+- Se agregan `nouveau` y el firmware de NVIDIA (para nouveau). El driver propietario de NVIDIA no va en la ISO.
+- Xorg usa `modesetting` (`amdgpu` si ese modulo quedo activo). Si falla, cae a modesetting, fbdev y vesa.
+- CPU: con corriente, governor `performance` y EPP `performance` (intel_pstate, amd-pstate, acpi-cpufreq).
+- El diagnostico USB suma `gpu_report` (fabricante, modulo, driver Xorg, driver Mesa y firmware).
+- Sin probar en equipo real: solo VM y pruebas automaticas.
+
 ## 0.8.2
 
 - **Tecla de encendido:** una pulsación siempre pregunta "¿Apagar el equipo?". En 0.8.1 la TV recibía la misma

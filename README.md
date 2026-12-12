@@ -3,7 +3,7 @@
 Convierte un PC viejo o de bajo consumo en una TV para ver series y jugar juegos retro.
 Se maneja con un mando, con el celular o con un teclado. Corre desde un pendrive o instalado en el disco.
 
-**Versión: 0.8.2** (la 0.8.0 fue la primera versión pública).
+**Versión: 0.8.3** (la 0.8.0 fue la primera versión pública).
 Lo nuevo no se probó en un equipo real. Ver [CHANGELOG](aegis_os/CHANGELOG.md) y
 [equipos probados](aegis_os/docs/COMPATIBILIDAD.md).
 

@@ -13,6 +13,8 @@ xf86-video-fbdev
 firmware-i915
 firmware-amdgpu
 firmware-radeon
+firmware-nvidia
+nouveau-KERNEL
 intel-media
 intel-vaapi-driver
 libva2-utils

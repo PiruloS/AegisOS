@@ -61,14 +61,14 @@ type State struct {
 	// BgPerSystem gives each console its own arcade background (nil = on, the default).
 	BgPerSystem *bool `json:"bg_per_system,omitempty"`
 	// Lang is the interface language: "es" (default) or "en".
-	Lang            string            `json:"lang,omitempty"`
-	ShowQRHome      bool              `json:"show_qr_home"`
-	ShowTopClock    bool              `json:"show_top_clock"`
-	ShowAppTags     bool              `json:"show_app_tags"`
-	HiddenApps      []string          `json:"hidden_apps,omitempty"`
-	UIScalePct      int               `json:"ui_scale_pct,omitempty"`
+	Lang         string   `json:"lang,omitempty"`
+	ShowQRHome   bool     `json:"show_qr_home"`
+	ShowTopClock bool     `json:"show_top_clock"`
+	ShowAppTags  bool     `json:"show_app_tags"`
+	HiddenApps   []string `json:"hidden_apps,omitempty"`
+	UIScalePct   int      `json:"ui_scale_pct,omitempty"`
 	// UIOverscan is the safe margin in percent (0 to 10) the TV keeps free on every side, for screens that cut the edges.
-	UIOverscan int `json:"ui_overscan,omitempty"`
+	UIOverscan      int               `json:"ui_overscan,omitempty"`
 	Resolution      string            `json:"resolution,omitempty"`
 	ExtraArcadeDirs []string          `json:"extra_arcade_dirs,omitempty"`
 	AudioDevice     string            `json:"audio_device,omitempty"`

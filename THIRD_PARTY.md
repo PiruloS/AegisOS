@@ -13,6 +13,13 @@ Cada proyecto conserva su propia licencia. Quien arme y reparta una ISO debe cum
 | RetroArch | GPL-3.0 | https://github.com/libretro/RetroArch |
 | Brave Browser (extension `brave-browser` de Tiny Core, se usa para Web Apps) | MPL-2.0 (codigo de Brave); incluye componentes de Chromium (BSD-3-Clause y otros) | https://github.com/brave/brave-browser |
 | yt-dlp | Unlicense (dominio publico) | https://github.com/yt-dlp/yt-dlp |
+| Mesa 22.3 (`Xorg-7.7-3d`: iris, crocus, radeonsi, r600, r300, nouveau, swrast) y libdrm | MIT | https://www.mesa3d.org |
+| Modulos de video del kernel Tiny Core 6.6.8 (`graphics-6.6.8-tinycore64`, `nouveau-6.6.8-tinycore64`: i915, amdgpu, radeon, nouveau) | GPL-2.0 | http://tinycorelinux.net |
+| Drivers Xorg (`xf86-video-amdgpu`, `-ati`, `-nouveau`, `-intel`, modesetting) | MIT | https://www.x.org |
+| Firmware de video (`firmware-i915`, `firmware-amdgpu`, `firmware-radeon`, `firmware-nvidia`, del repositorio linux-firmware) | Redistribuible (licencia "Distributable" de linux-firmware: se puede repartir sin cambios; no es software libre de codigo abierto). Solo se usa para que los drivers libres arranquen la GPU. | https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git |
+
+**NVIDIA propietario no va en la ISO.** Para NVIDIA se usa `nouveau` (libre). Con tarjetas muy nuevas (RTX 40) nouveau puede ir lento o sin aceleracion.
+El microcodigo de CPU (`intel-ucode`, `amd-ucode`) no esta en el repositorio de Tiny Core y no se incluye.
 | SDL2, SDL2_image, SDL2_ttf (la interfaz de TV se enlaza con ellas) | zlib | https://libsdl.org |
 
 ## Nucleos libretro (lista en `aegis_os/build/cores.lock.json`)

@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	Version = "0.8.2"
+	Version = "0.8.3"
 	Phase   = 7
 )
 
@@ -1000,6 +1000,8 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		return marshalLine(StatusResponse{OK: true, Cmd: req.Cmd, Version: Version, Phase: Phase})
 	case "update_net_check", "update_net_download", "update_net_status", "update_source_set", "update_pkg_sig":
 		return updateNetCommand(line) // wave 7 D, update_net_cmds.go
+	case "drivers_scan", "drivers_install", "drivers_status", "drivers_nvidia_info", "drivers_nvidia_install":
+		return driversCommand(line) // 0.8.3, driver_cmds.go
 	default:
 		resp := StatusResponse{OK: false, Cmd: req.Cmd, Error: "unknown cmd"}
 		return marshalLine(resp)
@@ -1235,6 +1237,8 @@ func main() {
 		if !*noBackup {
 			state.PersistBackup()
 		}
+	case "gpu-detect":
+		runGPUDetect(os.Args[2:])
 	case "safe":
 		// Called by the boot supervisor after the interface crashed several times in a row.
 		if err := state.ApplySafeMode(statePath); err != nil {
