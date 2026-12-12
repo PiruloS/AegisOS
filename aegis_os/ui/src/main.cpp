@@ -356,6 +356,12 @@ struct FdSlot {
     }
 };
 
+// glibc (Ubuntu, -O2) marks system() warn_unused_result and a (void) cast does not silence it; -Werror in CI turned that into an error.
+static void sh_quiet(const char* cmd) {
+    int rc = std::system(cmd);
+    (void)rc;
+}
+
 std::string query_unix_socket(const char* sock_path, const std::string& req, FdSlot* slot = nullptr) {
     const int limit_ms = req.find("\"cmd\":\"hw_bt_connect\"") != std::string::npos ? kBtConnectLimitMs
                          : (req.find("\"cmd\":\"update_net_check\"") != std::string::npos ||
@@ -3340,7 +3346,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         // M-3: this first press also wakes a screen that was off; it does nothing else.
                         if (screen_blank) {
                             screen_blank = false;
-                            (void)std::system("xset dpms force on >/dev/null 2>&1");
+                            sh_quiet("xset dpms force on >/dev/null 2>&1");
                         }
                         set_toast("Apagado cancelado");
                         dirty = true;
@@ -3349,7 +3355,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     if (screen_blank) {
                         screen_blank = false;
                         dirty = true;
-                        (void)std::system("xset dpms force on >/dev/null 2>&1");
+                        sh_quiet("xset dpms force on >/dev/null 2>&1");
                     }
                 }
             }
@@ -3791,7 +3797,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             if (screen_blank) {
                 screen_blank = false;
                 dirty = true;
-                (void)std::system("xset dpms force on >/dev/null 2>&1");
+                sh_quiet("xset dpms force on >/dev/null 2>&1");
             }
         }
         // Idle screen off (saves power on a box that stays on all night). Never while a game or app runs, never
@@ -3799,7 +3805,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         if (!screen_blank && st.screen_off_min > 0 && !child_running && !st.install_active && !st.arcade_importing &&
             now - last_input_ts >= std::chrono::minutes(st.screen_off_min)) {
             screen_blank = true;
-            (void)std::system("xset +dpms >/dev/null 2>&1; xset dpms force off >/dev/null 2>&1");
+            sh_quiet("xset +dpms >/dev/null 2>&1; xset dpms force off >/dev/null 2>&1");
         }
         // Wave 7: turn the PC off after no use (power_set idle_off_min). The TV measures the idle time (it sees the pads
         // only while it is on screen), the daemon keeps the 60 s clock and the TV shows it. Never while a game or app
@@ -3817,7 +3823,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             power_cd.watch(now_ms, idle_ms, st.power_idle_off_min, !busy_job, backup_env);
             if (power_cd.active && !was_active && screen_blank) {  // M-3: the notice must be seen
                 screen_blank = false;
-                (void)std::system("xset dpms force on >/dev/null 2>&1");
+                sh_quiet("xset dpms force on >/dev/null 2>&1");
             }
             if (power_cd.active != was_active || power_cd.active) dirty = true;
         }
