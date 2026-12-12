@@ -1869,10 +1869,12 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 set_toast("Scraper de caratulas iniciado");
             } else if (row == 3 && is_enter) {
                 set_busy_toast("Importando desde USB...");
-                g_async.post(R"({"cmd":"arcade_usb_import"})", [&](const std::string&) {
-                    post_status([&](aegis::DaemonStatus&& ns) {
+                g_async.post(R"({"cmd":"arcade_usb_import"})", [&](const std::string& raw) {
+                    // 0.8.4: the daemon says how many BIOS and ROMs it found and where.
+                    const std::string usb_sum = aegis::detail::extract_str(raw, "usb_summary", "");
+                    post_status([&, usb_sum](aegis::DaemonStatus&& ns) {
                         if (ns.connected) st = std::move(ns);
-                        set_toast("Juegos indexados: " + std::to_string(st.games.size()));
+                        set_toast((usb_sum.empty() ? std::string() : usb_sum + ". ") + "Juegos indexados: " + std::to_string(st.games.size()));
                         dirty = true;
                     });
                 });

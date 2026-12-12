@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	Version = "0.8.3"
+	Version = "0.8.4"
 	Phase   = 7
 )
 
@@ -128,6 +128,8 @@ type StatusResponse struct {
 	Backups []state.BackupInfo `json:"backups,omitempty"`
 	// Update (wave 4b): the update_* commands carry an UpdateView; status carries a small updateSummary.
 	Update any `json:"update,omitempty"`
+	// USBSummary is the one line of arcade_usb_import: how many BIOS and ROMs the scan found, and where (0.8.4).
+	USBSummary string `json:"usb_summary,omitempty"`
 }
 
 // padCommand runs the pad commands of wave 3. Every answer carries the fresh pads report, so the TV redraws at once.
@@ -668,7 +670,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		}
 		impRep := arcade.ImportFromUSBReport(arcRepo, arcade.DefaultUSBVolumes())
 		invalidateGames(arcRepo)
-		resp := StatusResponse{OK: impRep.Failed == 0, Cmd: "arcade_usb_import", Version: Version, Phase: Phase, Arcade: arcadeSnap()}
+		resp := StatusResponse{OK: impRep.Failed == 0, Cmd: "arcade_usb_import", Version: Version, Phase: Phase, Arcade: arcadeSnap(), USBSummary: impRep.Summary}
 		if impRep.Failed > 0 {
 			resp.Error = strings.Join(impRep.Errors, "; ")
 			if resp.Error == "" {

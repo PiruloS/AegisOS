@@ -4,6 +4,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -71,7 +73,8 @@ func DefaultUSBVolumes() []string {
 	return vols
 }
 
-// ScanUSB inspects volumes (or DefaultUSBVolumes when nil) for importable ROMs and BIOS files.
+// ScanUSB inspects volumes (or DefaultUSBVolumes when nil) for importable ROMs and BIOS files. It counts by file
+// name only (no MD5) so the status page stays cheap; the import also finds renamed firmware.
 func ScanUSB(volumes []string) USBScanResult {
 	if volumes == nil {
 		volumes = DefaultUSBVolumes()
@@ -81,30 +84,9 @@ func ScanUSB(volumes []string) USBScanResult {
 		if res.VolumeLabel == "" {
 			res.VolumeLabel = filepath.Base(vol)
 		}
-		for _, spec := range SystemsOrder {
-			for _, sub := range []string{filepath.Join(vol, "Arcade", "roms", spec.Key), filepath.Join(vol, "roms", spec.Key)} {
-				entries, err := os.ReadDir(sub)
-				if err != nil {
-					continue
-				}
-				for _, e := range entries {
-					if !e.IsDir() {
-						res.RomCount++
-					}
-				}
-			}
-		}
-		for _, bdir := range []string{filepath.Join(vol, "Arcade", "bios"), filepath.Join(vol, "bios"), vol} {
-			entries, err := os.ReadDir(bdir)
-			if err != nil {
-				continue
-			}
-			for _, e := range entries {
-				if !e.IsDir() && knownBiosFiles[strings.ToLower(e.Name())] {
-					res.BiosCount++
-				}
-			}
-		}
+		p := planVolume(vol, false)
+		res.RomCount += p.romTotal()
+		res.BiosCount += p.biosTotal()
 	}
 	return res
 }
@@ -121,6 +103,12 @@ type USBImportReport struct {
 	Errors []string `json:"errors,omitempty"`
 	// Warnings lists firmware files that were copied but look wrong (bad checksum, broken zip).
 	Warnings []string `json:"warnings,omitempty"`
+	// BiosFound / RomsFound count what the scan recognised (also what was already installed); Where lists the
+	// folders that held most of it; Summary is the line for the TV toast.
+	BiosFound int      `json:"bios_found"`
+	RomsFound int      `json:"roms_found"`
+	Where     []string `json:"where,omitempty"`
+	Summary   string   `json:"summary,omitempty"`
 }
 
 const maxReportErrors = 50
@@ -162,6 +150,8 @@ func (r *USBImportReport) copy(src, dst string) bool {
 }
 
 // ImportFromUSBReport is ImportFromUSB with a full report of copies and failures.
+// It scans each whole volume (see usbscan.go): firmware by name or MD5 in any folder, games under any
+// recognised console folder.
 func ImportFromUSBReport(repo *Repository, volumes []string) USBImportReport {
 	var rep USBImportReport
 	if volumes == nil {
@@ -170,38 +160,44 @@ func ImportFromUSBReport(repo *Repository, volumes []string) USBImportReport {
 	if err := os.MkdirAll(repo.BiosDir(), 0o755); err != nil {
 		rep.fail(repo.BiosDir(), err)
 	}
-
+	where := map[string]int{}
 	for _, vol := range volumes {
-		for _, spec := range SystemsOrder {
-			dstDir := filepath.Join(repo.RomsDir(), spec.Key)
-			for _, srcDir := range []string{filepath.Join(vol, "Arcade", "roms", spec.Key), filepath.Join(vol, "roms", spec.Key)} {
-				entries, err := os.ReadDir(srcDir)
-				if err != nil {
-					continue
-				}
-				_ = os.MkdirAll(dstDir, 0o755)
-				for _, e := range entries {
-					if e.IsDir() {
-						continue
-					}
-					srcPath := filepath.Join(srcDir, e.Name())
-					low := strings.ToLower(e.Name())
-					if knownBiosFiles[low] {
-						res, berr := repo.InstallBios(srcPath, "")
-						if berr != nil {
-							rep.fail(srcPath, berr)
-						} else if res.Copied {
-							rep.Copied++
-						}
-						if res.Warning != "" && len(rep.Warnings) < maxReportErrors {
-							rep.Warnings = append(rep.Warnings, res.Warning)
-						}
-						continue
-					}
-					rep.copy(srcPath, filepath.Join(dstDir, e.Name()))
+		p := planVolume(vol, true)
+		rep.BiosFound += p.biosTotal()
+		rep.RomsFound += p.romTotal()
+		for _, b := range p.Bios {
+			where[relDir(vol, b.Src)]++
+			res, berr := repo.InstallBiosAs(b.Src, b.Hint, b.As)
+			if berr != nil {
+				rep.fail(b.Src, berr)
+				continue
+			}
+			if res.Copied {
+				rep.Copied++
+			}
+			if res.Warning != "" && len(rep.Warnings) < maxReportErrors {
+				rep.Warnings = append(rep.Warnings, res.Warning)
+			}
+		}
+		if p.Machines != "" {
+			where[relDir(vol, p.Machines)]++
+			c, f := repo.copyBiosFolder(p.Machines, filepath.Join(repo.BiosDir(), "Machines"))
+			rep.Copied += c
+			for _, e := range f {
+				rep.Failed++
+				if len(rep.Errors) < maxReportErrors {
+					rep.Errors = append(rep.Errors, e)
 				}
 			}
-
+		}
+		for _, r := range p.Roms {
+			if !r.Meta {
+				where[relDir(vol, r.Src)]++
+			}
+			dstDir := filepath.Join(repo.RomsDir(), r.Sys)
+			rep.copy(r.Src, filepath.Join(dstDir, filepath.Base(r.Src)))
+		}
+		for _, spec := range SystemsOrder {
 			covSrc := filepath.Join(vol, "Arcade", "covers", spec.Key)
 			if entries, err := os.ReadDir(covSrc); err == nil {
 				covDst := filepath.Join(repo.CoversDir(), spec.Key)
@@ -213,32 +209,51 @@ func ImportFromUSBReport(repo *Repository, volumes []string) USBImportReport {
 				}
 			}
 		}
-
-		for _, bdir := range []string{filepath.Join(vol, "Arcade", "bios"), filepath.Join(vol, "bios")} {
-			rep.addBiosTree(repo, bdir)
-		}
-		// Loose firmware files in the volume root (no sub-folders, so a whole disk is not scanned).
-		if entries, err := os.ReadDir(vol); err == nil {
-			for _, e := range entries {
-				if e.IsDir() || !knownBiosFiles[strings.ToLower(e.Name())] {
-					continue
-				}
-				res, berr := repo.InstallBios(filepath.Join(vol, e.Name()), "")
-				if berr != nil {
-					rep.fail(e.Name(), berr)
-				} else if res.Copied {
-					rep.Copied++
-				}
-				if res.Warning != "" && len(rep.Warnings) < maxReportErrors {
-					rep.Warnings = append(rep.Warnings, res.Warning)
-				}
-			}
-		}
 	}
 	if len(volumes) > 0 {
 		repo.InvalidateCache()
 	}
+	rep.Where, rep.Summary = summarizeWhere(where, rep.BiosFound, rep.RomsFound, rep.Copied)
 	return rep
+}
+
+// relDir is the folder of src relative to vol, with slashes.
+func relDir(vol, src string) string {
+	d, err := filepath.Rel(vol, filepath.Dir(src))
+	if err != nil || d == "." {
+		return "/"
+	}
+	return filepath.ToSlash(d)
+}
+
+// summarizeWhere lists the 5 folders with most finds and writes the one line the TV shows.
+func summarizeWhere(where map[string]int, bios, roms, copied int) ([]string, string) {
+	type kv struct {
+		k string
+		n int
+	}
+	var all []kv
+	for k, n := range where {
+		all = append(all, kv{k, n})
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].n != all[j].n {
+			return all[i].n > all[j].n
+		}
+		return all[i].k < all[j].k
+	})
+	var list []string
+	for i, e := range all {
+		if i == 5 {
+			break
+		}
+		list = append(list, e.k+" ("+strconv.Itoa(e.n)+")")
+	}
+	s := "Encontradas " + strconv.Itoa(bios) + " BIOS y " + strconv.Itoa(roms) + " ROMs; copiadas nuevas: " + strconv.Itoa(copied)
+	if len(list) > 0 {
+		s += ". En: " + strings.Join(list, ", ")
+	}
+	return list, s
 }
 
 var (
@@ -251,6 +266,10 @@ var (
 func CachedScanUSB(ttl time.Duration) USBScanResult {
 	usbCacheMu.Lock()
 	defer usbCacheMu.Unlock()
+	// The scan walks whole volumes: never more often than every 30 s.
+	if ttl < 30*time.Second {
+		ttl = 30 * time.Second
+	}
 	if !usbCacheAt.IsZero() && (ttl <= 0 || time.Since(usbCacheAt) < ttl) {
 		return usbCached
 	}

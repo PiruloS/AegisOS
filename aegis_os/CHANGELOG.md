@@ -3,6 +3,16 @@
 Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
 quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
 
+## 0.8.4
+
+- **Escaneo USB que reconoce, no que adivina por el nombre de la carpeta:** `Reescanear ROMs y BIOS` y la importacion al enchufar recorren todo el pendrive (hasta 8 niveles; saltan carpetas ocultas, `System Volume Information` y `DISTROS`).
+- BIOS: se reconocen por nombre en cualquier carpeta (sin mayusculas) y, si estan renombradas, por su MD5 del catalogo (archivos de hasta 64 MB). Se mantienen `dc/`, `fbneo/` y `Machines/`. Si hay varias copias gana la que valida el MD5; no se duplican.
+- Juegos: cuenta toda carpeta de consola reconocida a cualquier nivel (`ROMs/psx`, `Juegos/MegaDrive`, `roms/PS1`; mas nombres como `Sega Genesis` o `Nintendo 64`). Un pack de BIOS o de emuladores (`fbneo/`, `saves/`, `Databases/`...) nunca crea juegos. Las BIOS de arcade (`neogeo.zip`, `pgm.zip`...) nunca son juegos.
+- `Importar + Caratulas` (explorador) usa el mismo criterio con los packs.
+- El aviso dice cuantas BIOS y ROMs encontro y en que carpetas.
+- Herramienta `cmd/usbscan` para listar sin copiar.
+- Sin probar en equipo real: solo VM y pruebas automaticas.
+
 ## 0.8.3
 
 - **Drivers de video universales (libres):** al arrancar, AegisOS lee el fabricante de la GPU (Intel, AMD, NVIDIA) y carga solo su modulo (i915, amdgpu/radeon, nouveau). Antes cargaba todos y nouveau ni venia en la ISO.

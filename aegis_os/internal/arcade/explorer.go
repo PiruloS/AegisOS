@@ -175,6 +175,15 @@ var folderAliasToSystem = map[string]string{
 	"coleco":             "colecovision",
 	"intellivision":      "intellivision",
 	"vectrex":            "vectrex",
+	// Names people give console folders (letters and digits only; resolveFolderAlias drops - _ and spaces).
+	"psone": "ps1", "ps": "ps1", "sonyplaystation": "ps1", "playstation1": "ps1",
+	"segagenesis": "genesis", "segamegadrive": "genesis", "megadrivegenesis": "genesis",
+	"nintendo64": "n64", "gameboyadvance": "gba", "gameboycolor": "gbc", "gameboy": "gb",
+	"supernintendo": "snes", "supernes": "snes", "superfamicom": "snes", "nintendoentertainmentsystem": "nes",
+	"pcenginecd": "pce", "turbografx16": "pce", "turbografx": "pce", "tgcd": "pce",
+	"segamastersystem": "sms", "segagamegear": "gg", "segadreamcast": "dreamcast", "dcast": "dreamcast",
+	"neogeopocket": "ngp", "neogeopocketcolor": "ngpc", "atarilynx": "lynx",
+	"segacd32x": "sega32x", "famicomdisksystem": "fds",
 }
 
 func resolveFolderAlias(hint string) string {
@@ -754,6 +763,31 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 			ents, err := os.ReadDir(p)
 			if err != nil {
 				fail(filepath.Base(p), err)
+				return
+			}
+			// A BIOS or emulator pack: take only its firmware, never its files as games.
+			if (isPackRoot(ents) || isBiosishDirName(strings.ToLower(filepath.Base(p))) || packTreeNames[strings.ToLower(filepath.Base(p))]) {
+				pl := planPackTree(p)
+				for _, b := range pl.Bios {
+					res, berr := repo.InstallBiosAs(b.Src, b.Hint, b.As)
+					if berr != nil {
+						fail(filepath.Base(b.Src), berr)
+					} else if res.Copied {
+						rep.CopiedBios++
+					} else {
+						rep.Skipped++
+					}
+					if res.Warning != "" && len(rep.BiosWarnings) < maxReportErrors {
+						rep.BiosWarnings = append(rep.BiosWarnings, res.Warning)
+					}
+				}
+				if pl.Machines != "" {
+					c, f := repo.copyBiosFolder(pl.Machines, filepath.Join(repo.BiosDir(), "Machines"))
+					rep.CopiedBios += c
+					for _, e := range f {
+						fail("Machines", errors.New(e))
+					}
+				}
 				return
 			}
 			nextHint := filepath.Base(p)

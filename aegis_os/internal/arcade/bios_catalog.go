@@ -139,7 +139,16 @@ func fileMD5(p string) (string, error) {
 // (another valid revision is common); copy failures are returned as errors. relDirHint is the name of the
 // folder the file came from (for example "dc"); it is kept when it is a folder cores read from.
 func (r *Repository) InstallBios(src, relDirHint string) (BiosInstall, error) {
+	return r.InstallBiosAs(src, relDirHint, "")
+}
+
+// InstallBiosAs is InstallBios for a file whose own name is not the catalog name (found by checksum): asName
+// is the catalog name it is stored under.
+func (r *Repository) InstallBiosAs(src, relDirHint, asName string) (BiosInstall, error) {
 	base := filepath.Base(src)
+	if asName != "" {
+		base, relDirHint = asName, ""
+	}
 	low := strings.ToLower(base)
 	res := BiosInstall{Name: base}
 
