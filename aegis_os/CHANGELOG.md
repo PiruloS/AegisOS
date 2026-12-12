@@ -1,0 +1,84 @@
+# Cambios de Aegis OS
+
+Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
+quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
+
+## 0.8.0 (primera versión pública)
+
+Primera versión publicada. Reúne el trabajo de las oleadas 1 a 7 (la numeración interna anterior,
+1.x y 2.x, queda abajo solo como historial).
+
+- **Emuladores:** más consolas (Sega Saturn), aviso claro cuando un juego no abre ("falta la BIOS", "necesita
+  tarjeta gráfica"), partidas guardadas cada 10 s y opciones livianas por consola.
+- **Oleada 1, celular y seguridad:** la app del celular se baja por QR desde la TV (`/AegisRemote.apk`), aviso de
+  PIN apagado y archivo del PIN solo para su dueño. Instalador blindado: no toca un disco si el pendrive de
+  arranque está incompleto y no instala sobre el disco del que arrancó.
+- **Oleada 3, mandos:** pantalla "Mandos y jugadores" (jugador 1 a 4, asistente para mandos desconocidos, cambiar
+  A/B), Bluetooth con mensajes claros y botón guía para abrir el Menú Rápido.
+- **Oleada 4, respaldo y actualizaciones:** respaldo y restauración de ajustes, mensajes claros, modo seguro, y
+  actualizar el sistema instalado con vuelta atrás. Los paquetes de actualización van firmados.
+- **Oleada 5, primer uso:** asistente de primer arranque, idioma español / inglés, QR doble, errores en palabras
+  simples y mejor accesibilidad.
+- **Oleada 6, celular y streaming:** app del celular 1.2.x, apps de streaming y avisos.
+- **Oleada 7, energía y hora:** encendido por red (Wake-on-LAN), apagado tras un tiempo sin uso y zona horaria.
+- **Lo que sigue sin probar en equipo:** mandos reales, celular real, Bluetooth, Ventoy, Rufus, instalación en
+  disco, USB reales y TV real. Ver `docs/COMPATIBILIDAD.md`.
+
+## Historial anterior (numeración interna, antes de la 0.8.0)
+## 1.1.0 (2026-12-10)
+
+### Mandos: cualquier mando en cualquier consola
+- RetroArch usa la SDL 2.24 del sistema (la misma de la TV) en vez de su copia vieja: los mandos tienen el mismo
+  orden y los mismos botones en la TV y en los juegos. Un solo mapeo sirve para todas las consolas y 4 jugadores. (VM)
+- Arreglo: en Ajustes, izquierda/derecha no funcionaba en las filas nuevas (pantallas, resolucion, botones del
+  mando, apagar pantalla, idioma, fondo por consola, PIN): izquierda salia a la lista. (VM)
+- Base de mandos de la comunidad (`assets/gamecontrollerdb.txt`, 754 mandos Linux). Mandos propios en
+  `~/.aegis/gamecontrollerdb.txt`. (VM, solo mandos virtuales)
+- Atajos iguales en todo mando: Select+Start sale del juego, Select+R guarda, Select+L carga, Select+boton de
+  arriba abre el menu de RetroArch. (VM: salir)
+- Un celular conserva su numero de jugador; los mandos fisicos toman los numeros libres. (pruebas automaticas)
+- La cruceta del celular ahora funciona en los juegos y en la TV. (VM)
+- La TV lee mandos enchufados despues de encender, la palanca izquierda y muestra los nombres de botones de cada
+  marca (Xbox, PlayStation, Nintendo). (VM, salvo enchufar en caliente)
+- Asistente "Configurar Botones del Mando" en Ajustes > Pantalla y Cursor. (VM)
+- Arreglo: la TV no podia leer ningun mando (permisos de `/dev/input`). (VM)
+
+### Celular (AegisRemote 1.1.0)
+- Reconecta solo si se corta la red (unos 80 s) y conserva el jugador. Aviso "Reconectando..." o "Sin Wi-Fi". (sin probar en celular)
+- "Enviar a la TV": juegos (la consola se detecta sola), BIOS y fotos de fondo. Funciona con el PIN activado. (sin probar en celular)
+- Tableta en vertical: columna centrada. (sin probar en celular)
+
+### Aspecto
+- Temas importables (`custom_theme` en un paquete) y galeria: Synthwave Noche, Nord Polar, Dracula, Ambar Retro.
+- Editor de temas en la web (`/theme`) con vista previa; no guarda temas que se lean mal a 3 metros. (VM)
+- Tamano de interfaz libre de 80 % a 130 %. (VM)
+- Fondo propio para cada consola en el arcade. (VM)
+- Los botones claros llevan texto oscuro. (VM)
+
+### Facil de usar
+- Idioma espanol / ingles (Ajustes > Personalizacion). (VM)
+- "Estado del Sistema" (semaforo con consejos) y "Ayuda: Como se usa" en el Menu Rapido. (VM)
+- Errores en palabras simples ("el disco esta lleno", "usa otro USB"...).
+- Paquetes de USB o enlaces piden confirmacion en la TV antes de instalar nada. (VM)
+- Pantallas: duplicar / ampliar / solo una, resolucion, y "Mantener?" con vuelta atras en 15 s.
+- PIN opcional y apagado por defecto (Ajustes > Sistema y Energia).
+
+### Estabilidad y consumo
+- Vigilante: `aegisd` y la TV se reinician solos; `crash.log`; modo seguro tras 3 caidas seguidas. (VM)
+- "Guardar Diagnostico (USB)" o `aegisd diag`: zip con registros, PIN y claves tapados. (VM)
+- CPU con `schedutil`/`ondemand` (antes siempre `performance`; `aegisperf` al arrancar lo vuelve a poner).
+- Pantalla se apaga sola sin actividad (15 min por defecto, configurable). (sin probar: la VM no tiene DPMS)
+- zram en equipos con poca RAM. Medidor `build/bench_vm.py`: en la VM usa ~150 MB de RAM en reposo.
+
+### Importar datos
+- ROMs: rutas seguras, zip/7z, imagenes de disco, reintentos y reportes de errores.
+- BIOS con catalogo y verificacion MD5; ROMs de arcade en minusculas y copiadas a FBNeo y MAME2003-Plus.
+- Paquetes: ajustes validados con "deshacer", Wi-Fi, exportar con sumas SHA-256.
+
+### Para desarrollo
+- CI en `.github/workflows/ci.yml` (Go, compilacion de la TV, scripts de arranque).
+- Pruebas nuevas en Go, C++ y Python (idioma: falla si una traduccion apunta a un texto que no existe).
+
+## 1.0.0
+- Primera version publica: TV en C++/SDL2, demonio `aegisd` en Go, control remoto por celular, arcade con
+  RetroArch, instalador de apps y de disco interno.

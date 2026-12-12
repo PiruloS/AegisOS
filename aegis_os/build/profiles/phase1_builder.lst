@@ -1,0 +1,10 @@
+compiletc
+sdl2-dev
+sdl2_image-dev
+sdl2_ttf-dev
+squashfs-tools
+7zip
+grub2-multi
+dosfstools
+parted
+e2fsprogs

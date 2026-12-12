@@ -1,0 +1,17 @@
+{
+  "name": "Dracula",
+  "description": "Morado oscuro con rosa y verde, inspirado en la paleta Dracula.",
+  "config": {
+    "custom_theme": {
+      "name": "Dracula",
+      "bg_top": "#1e1f29",
+      "bg_bottom": "#14151c",
+      "primary": "#ff79c6",
+      "arcade": "#50fa7b",
+      "card_bg": "#21222ce6",
+      "panel_bg": "#1b1c25d6",
+      "pill_bg": "#262734ea",
+      "border": "#44475ad7"
+    }
+  }
+}

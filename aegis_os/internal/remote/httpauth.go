@@ -1,0 +1,267 @@
+package remote
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"html"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	sessionCookie   = "aegis_session"
+	sessionTTL      = 12 * time.Hour
+	maxLoginFails   = 5
+	loginFailWindow = 5 * time.Minute
+)
+
+// authLimiter blocks an address after too many wrong PINs. A 4-digit PIN has only 9000 values, so without it
+// a device on the network could try them all in minutes (over HTTP or by reconnecting the TCP remote).
+type authLimiter struct {
+	mu    sync.Mutex
+	fails map[string][]time.Time
+}
+
+func newAuthLimiter() *authLimiter {
+	return &authLimiter{fails: map[string][]time.Time{}}
+}
+
+func (l *authLimiter) recent(ip string, now time.Time) []time.Time {
+	var keep []time.Time
+	for _, t := range l.fails[ip] {
+		if now.Sub(t) < loginFailWindow {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) == 0 {
+		delete(l.fails, ip)
+	} else {
+		l.fails[ip] = keep
+	}
+	return keep
+}
+
+// blocked reports whether ip must wait before trying again.
+func (l *authLimiter) blocked(ip string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.recent(ip, time.Now())) >= maxLoginFails
+}
+
+func (l *authLimiter) fail(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	l.fails[ip] = append(l.recent(ip, now), now)
+}
+
+func (l *authLimiter) reset(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.fails, ip)
+}
+
+// webSessions keeps the login cookies handed out after a correct PIN. They live in memory: a restart or a new PIN
+// logs everybody out.
+type webSessions struct {
+	mu     sync.Mutex
+	tokens map[string]time.Time
+}
+
+func newWebSessions() *webSessions {
+	return &webSessions{tokens: map[string]time.Time{}}
+}
+
+func (w *webSessions) create() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
+	tok := hex.EncodeToString(buf)
+	w.mu.Lock()
+	w.prune(time.Now())
+	w.tokens[tok] = time.Now().Add(sessionTTL)
+	w.mu.Unlock()
+	return tok
+}
+
+func (w *webSessions) valid(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	exp, ok := w.tokens[tok]
+	if !ok {
+		return false
+	}
+	if time.Now().After(exp) {
+		delete(w.tokens, tok)
+		return false
+	}
+	return true
+}
+
+func (w *webSessions) clear() {
+	w.mu.Lock()
+	w.tokens = map[string]time.Time{}
+	w.mu.Unlock()
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func isLoopback(r *http.Request) bool {
+	ip := net.ParseIP(clientIP(r))
+	return ip != nil && ip.IsLoopback()
+}
+
+// safeNext only lets the login page send the user back to a path of this same server.
+func safeNext(next string) string {
+	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, "\\") {
+		return "/"
+	}
+	return next
+}
+
+// pinRequired reports whether the user turned the PIN on. It is off unless the setting says otherwise.
+func (s *Server) pinRequired() bool {
+	return s.cfg.PINRequired != nil && s.cfg.PINRequired()
+}
+
+// handleSecurity reads or changes the "ask for the PIN" switch. When it is on, only a logged in browser or the TV can
+// reach it (requireAuth). A browser that turns the PIN on gets a session at once so it is not locked out.
+func (s *Server) handleSecurity(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if r.Method == http.MethodPost {
+		var req struct {
+			RequirePIN bool `json:"require_pin"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"ok":false,"error":"invalid json"}`))
+			return
+		}
+		if s.cfg.SetPINRequired == nil {
+			w.WriteHeader(http.StatusNotImplemented)
+			_, _ = w.Write([]byte(`{"ok":false,"error":"not_supported"}`))
+			return
+		}
+		s.cfg.SetPINRequired(req.RequirePIN)
+		if req.RequirePIN && !isLoopback(r) {
+			if tok := s.web.create(); tok != "" {
+				http.SetCookie(w, &http.Cookie{
+					Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true,
+					SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds()),
+				})
+			}
+		}
+		if !req.RequirePIN {
+			s.web.clear()
+		}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "require_pin": s.pinRequired()})
+}
+
+// requireAuth puts every page and API behind the pairing PIN when the PIN is turned on. The TV itself (loopback)
+// needs no login; the login page and the app download stay open so a phone can pair.
+func (s *Server) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.pinRequired() || r.URL.Path == "/login" || r.URL.Path == "/AegisRemote.apk" || r.URL.Path == "/pair" || isLoopback(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if c, err := r.Cookie(sessionCookie); err == nil && s.web.valid(c.Value) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"ok":false,"error":"login_required"}`))
+			return
+		}
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+	})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	next := safeNext(r.URL.Query().Get("next"))
+	msg := ""
+	if r.Method == http.MethodPost {
+		ip := clientIP(r)
+		_ = r.ParseForm()
+		switch {
+		case s.limiter.blocked(ip):
+			w.WriteHeader(http.StatusTooManyRequests)
+			msg = "Demasiados intentos. Espera unos minutos."
+		case subtle.ConstantTimeCompare([]byte(strings.TrimSpace(r.PostForm.Get("pin"))), []byte(s.GetPIN())) == 1:
+			s.limiter.reset(ip)
+			if tok := s.web.create(); tok != "" {
+				http.SetCookie(w, &http.Cookie{
+					Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true,
+					SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds()),
+				})
+				http.Redirect(w, r, safeNext(r.PostForm.Get("next")), http.StatusSeeOther)
+				return
+			}
+			msg = "No se pudo iniciar la sesion."
+		default:
+			s.limiter.fail(ip)
+			w.WriteHeader(http.StatusUnauthorized)
+			msg = "PIN incorrecto."
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(`<!doctype html><html><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'><title>Aegis OS - PIN</title>
+<style>body{background:#0B0E14;color:#F1F5F9;font-family:sans-serif;margin:0;padding:28px;text-align:center}
+.card{max-width:360px;margin:40px auto;background:#121721;border:1px solid #1F2838;border-radius:16px;padding:24px}
+input{width:100%;box-sizing:border-box;padding:14px;border-radius:10px;border:1px solid #2A354A;background:#090D16;color:#F1F5F9;font-size:24px;letter-spacing:8px;text-align:center}
+button{width:100%;margin-top:14px;background:#38BDF8;color:#08101A;border:0;border-radius:10px;padding:14px;font-weight:700;font-size:16px}
+.muted{color:#94A3B8;font-size:14px}.err{color:#F87171;margin-top:10px}</style></head><body><div class='card'>
+<h2>Aegis OS</h2><p class='muted'>Escribe el PIN que aparece en la pantalla de la TV.</p>
+<form method='post' action='/login'><input type='hidden' name='next' value='` + html.EscapeString(next) + `'>
+<input name='pin' inputmode='numeric' autocomplete='one-time-code' maxlength='8' autofocus>
+<button type='submit'>Entrar</button></form><div class='err'>` + html.EscapeString(msg) + `</div></div></body></html>`))
+}
+
+// maxWebSessions caps stored login cookies; above pruneAt entries the expired ones are removed on each login.
+const (
+	maxWebSessions = 256
+	pruneAt        = 64
+)
+
+// prune removes expired sessions and, if still full, the ones that expire first. Caller holds w.mu.
+func (w *webSessions) prune(now time.Time) {
+	if len(w.tokens) < pruneAt {
+		return
+	}
+	for k, exp := range w.tokens {
+		if now.After(exp) {
+			delete(w.tokens, k)
+		}
+	}
+	for len(w.tokens) >= maxWebSessions {
+		oldest, first := "", true
+		var oe time.Time
+		for k, exp := range w.tokens {
+			if first || exp.Before(oe) {
+				oldest, oe, first = k, exp, false
+			}
+		}
+		delete(w.tokens, oldest)
+	}
+}

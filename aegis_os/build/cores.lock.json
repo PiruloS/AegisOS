@@ -1,0 +1,126 @@
+{
+  "cores": {
+    "atari800_libretro.so": {
+      "sha256": "09de934b0f8c5aa022e4adea579275ec278f535ba770a596ad86e4fafb4413fb",
+      "size": 938936,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/atari800_libretro.so.zip"
+    },
+    "bluemsx_libretro.so": {
+      "sha256": "add54e4d2ffe8ebc07116202d5bfdd1393c4e12148d3e146b94e5cce6a695479",
+      "size": 1595880,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/bluemsx_libretro.so.zip"
+    },
+    "fbneo_libretro.so": {
+      "sha256": "a910832f1ae4e07e942a87eb55d129120127ff4decbe6f685bcbdf307481ef1d",
+      "size": 89894928,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/fbneo_libretro.so.zip"
+    },
+    "fceumm_libretro.so": {
+      "sha256": "e70c02642f77ad62063da90dbe5767027ee0948a0d9a59e6348c6ec46cc51168",
+      "size": 4482968,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/fceumm_libretro.so.zip"
+    },
+    "flycast_libretro.so": {
+      "sha256": "154abd3513e33552f58cab211fcc1cbe3d154ad087a9d89aa714659f2500987a",
+      "size": 37782528,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/flycast_libretro.so.zip"
+    },
+    "freeintv_libretro.so": {
+      "sha256": "f19839944cbe6fca80702129ccf540dadedbe8d18e2a3b0f2b34172d22641f6e",
+      "size": 609976,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/freeintv_libretro.so.zip"
+    },
+    "gambatte_libretro.so": {
+      "sha256": "b4b6cc98a89fffd8eeab6608bdc77b6024256bb15c5b1e1e368e908590dde99f",
+      "size": 4802872,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/gambatte_libretro.so.zip"
+    },
+    "genesis_plus_gx_libretro.so": {
+      "sha256": "9e33e2056fad1896444bf9c6ade6ed9d5615d2d5e2e21ee9c332e053e992d654",
+      "size": 12845240,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/genesis_plus_gx_libretro.so.zip"
+    },
+    "handy_libretro.so": {
+      "sha256": "8732475e7398129afd77a55f70a33a98808f6967caeb7363e495d9a4923e43cf",
+      "size": 892352,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/handy_libretro.so.zip"
+    },
+    "mame2003_plus_libretro.so": {
+      "sha256": "4ff506285819d3df5b5d65bb4939e6b5e9e47b5298e6428622c6bdcb58661a04",
+      "size": 45505552,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mame2003_plus_libretro.so.zip"
+    },
+    "mednafen_ngp_libretro.so": {
+      "sha256": "76c214571948388493807f25966056058fda65450db666f10d58d2d084bab124",
+      "size": 338624,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_ngp_libretro.so.zip"
+    },
+    "mednafen_pce_fast_libretro.so": {
+      "sha256": "5d9527e189471e1ef5b489cca4f1ac81d5e32bef3eb21512d27c52463b1c69c1",
+      "size": 4560520,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_pce_fast_libretro.so.zip"
+    },
+    "mednafen_saturn_libretro.so": {
+      "sha256": "5c2085910ae519d63f15890f23b1174f9e1255468ad7368e16902f965825b423",
+      "size": 9949688,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_saturn_libretro.so.zip"
+    },
+    "mednafen_vb_libretro.so": {
+      "sha256": "558f7287bd1e786b90b745b227d2f4d93f9d2c1958294278bc6a1d7b5cade174",
+      "size": 298112,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_vb_libretro.so.zip"
+    },
+    "mednafen_wswan_libretro.so": {
+      "sha256": "e181289190fee462ad6d8f2cf6b0df2ab7f094710257995c50f95d2bf2baa174",
+      "size": 1165224,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_wswan_libretro.so.zip"
+    },
+    "mgba_libretro.so": {
+      "sha256": "05bae7caf34760145239c315947a9c982780ea90e824a1017a965f9b1efc080a",
+      "size": 3314664,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mgba_libretro.so.zip"
+    },
+    "mupen64plus_next_libretro.so": {
+      "sha256": "f8cd37ebb40a614bb0a787dd9ab6e402ebe6966b44b45c936b71bbabbbdc7f41",
+      "size": 7554344,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mupen64plus_next_libretro.so.zip"
+    },
+    "pcsx_rearmed_libretro.so": {
+      "sha256": "30dda566460116b6b77b3ffd4e0a9f60a269a66e3c4261aca181571a6f50b750",
+      "size": 2252264,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/pcsx_rearmed_libretro.so.zip"
+    },
+    "picodrive_libretro.so": {
+      "sha256": "fd4010afa91f69d3c61be49c95e14a5c37117c4d0899d3e593ccc4339c1417d5",
+      "size": 2040336,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/picodrive_libretro.so.zip"
+    },
+    "ppsspp_libretro.so": {
+      "sha256": "093674e0a65237ae05e887ea9bba9ec1d554d3dc412ccc0470b5d9937fca4e92",
+      "size": 22532728,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/ppsspp_libretro.so.zip"
+    },
+    "prosystem_libretro.so": {
+      "sha256": "5e11828417eaeafef64e842d6a1e2ddb8cd0b210b3daf7cba82d7a74b8efbe23",
+      "size": 189072,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/prosystem_libretro.so.zip"
+    },
+    "snes9x_libretro.so": {
+      "sha256": "343953dc1bf015c872b6b5313086c9487ec23fbca1ca926e3531c0923a62b3b0",
+      "size": 2952800,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/snes9x_libretro.so.zip"
+    },
+    "stella_libretro.so": {
+      "sha256": "7f05074dc7a76b2df9149337bcd747f7faa98e145041a25128afb7ba01b5aeb5",
+      "size": 7845152,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/stella_libretro.so.zip"
+    },
+    "vecx_libretro.so": {
+      "sha256": "50ea1e02ec2a8df0b6b7c91c996de849e90928d706cb5c2ab5906b237e40b153",
+      "size": 207832,
+      "url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/vecx_libretro.so.zip"
+    }
+  },
+  "generated": "2026-12-10T19:30:16Z",
+  "version": 1
+}

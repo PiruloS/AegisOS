@@ -1,0 +1,17 @@
+{
+  "name": "Synthwave Noche",
+  "description": "Tema oscuro violeta con rosa y cian. Fondo gris-violeta (no negro puro), acentos suaves y texto de alto contraste para verse bien a 3 metros.",
+  "config": {
+    "custom_theme": {
+      "name": "Synthwave Noche",
+      "bg_top": "#120a24",
+      "bg_bottom": "#070510",
+      "primary": "#ff5fb0",
+      "arcade": "#3fd9f2",
+      "card_bg": "#1a1236e6",
+      "panel_bg": "#140d2bd6",
+      "pill_bg": "#1c1440ea",
+      "border": "#5b3f9ad7"
+    }
+  }
+}

@@ -1,0 +1,133 @@
+/* Aegis OS TV Kiosk CSS: zero desktop scrollbars + crisp D-Pad spatial focus */
+html, body, * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+*::-webkit-scrollbar,
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+:focus-visible,
+a:focus,
+button:focus,
+[role="button"]:focus,
+[tabindex]:focus {
+  outline: 3px solid #EF4444 !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.72) !important;
+}
+
+#aegis-tv-hud {
+  position: fixed;
+  right: 18px;
+  bottom: 16px;
+  z-index: 2147483647;
+  background: rgba(11, 17, 28, 0.88);
+  color: #F1F5F9;
+  border: 1px solid rgba(239, 68, 68, 0.48);
+  border-radius: 999px;
+  padding: 7px 15px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.35s ease;
+  opacity: 0;
+}
+
+#aegis-tv-hud.visible {
+  opacity: 1;
+}
+
+#aegis-tv-hud .sep {
+  color: #64748B;
+  margin: 0 10px;
+}
+
+#aegis-tv-hud .key {
+  display: inline-block;
+  background: rgba(239, 68, 68, 0.2);
+  color: #FCA5A5;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  border-radius: 6px;
+  padding: 1px 7px;
+  margin-right: 5px;
+  font-size: 11px;
+}
+
+#aegis-tv-hud .aegis-osk-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7DD3FC;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 6px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+#aegis-osk {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(820px, 94vw);
+  background: rgba(10, 15, 26, 0.96);
+  border: 2px solid rgba(56, 189, 248, 0.65);
+  border-radius: 16px;
+  padding: 10px 12px;
+  z-index: 2147483647;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.78);
+  display: none;
+  font-family: system-ui, -apple-system, sans-serif;
+  user-select: none;
+}
+
+#aegis-osk.open {
+  display: block;
+}
+
+#aegis-osk .osk-row {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+#aegis-osk .osk-row:last-child {
+  margin-bottom: 0;
+}
+
+#aegis-osk .osk-key {
+  flex: 1;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(24, 34, 54, 0.92);
+  color: #F8FAFC;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#aegis-osk .osk-key.sel {
+  background: #38BDF8;
+  color: #090D16;
+  border-color: #FFFFFF;
+}
+
+#aegis-osk .osk-key.accept {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: rgba(16, 185, 129, 0.6);
+}

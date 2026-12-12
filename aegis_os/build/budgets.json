@@ -1,0 +1,32 @@
+{
+  "by_accel": {
+    "tcg": {
+      "boot_http_s": 168,
+      "boot_tv_s": 193
+    },
+    "whpx": {
+      "boot_http_s": 41,
+      "boot_tv_s": 50
+    }
+  },
+  "iso_max_bytes": 838860800,
+  "limits": {
+    "boot_http_s": 41,
+    "boot_tv_s": 50,
+    "ram_used_mb": 380
+  },
+  "margin_pct": 10,
+  "measured": {
+    "accel": "whpx",
+    "boot_http_s": 37.2,
+    "boot_tv_s": 44.7,
+    "date": "2026-12-11T06:49:57Z",
+    "iso_bytes": 722051072,
+    "ram_used_mb": 345,
+    "tcg": {
+      "boot_http_s": 129.1,
+      "boot_tv_s": 147.9
+    }
+  },
+  "version": 1
+}
