@@ -3,6 +3,11 @@
 Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
 quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
 
+## 0.8.6
+
+- **Lista de resoluciones con varias pantallas:** si solo hay una pantalla encendida (o "Solo segunda pantalla"), la lista trae los modos de ESA pantalla. Con "Ampliar", o "Solo pantalla principal" y otra conectada, primero se elige "Pantalla 1 (nombre) / Pantalla 2 (nombre)" (cada una con su resolucion actual) y luego sus modos. En "Duplicado" solo salen las resoluciones que comparten y avisa "Duplicado: misma resolucion en ambas". El titulo dice el nombre de la pantalla.
+- Sin probar con dos pantallas reales: solo pruebas con texto de `xrandr` falso de 2 salidas (C++ y Go).
+
 ## 0.8.5
 
 - **La TV ya no queda en una esquina de la pantalla:** la ventana usa el modo real que muestra el panel (lo que dice `xrandr` de la salida activa), no el tamaño virtual de X. Si X es mas grande que el panel (tamano virtual, panning), se achica al panel al arrancar y cada 4 segundos. En un notebook ya no se fuerza `1280x720` al arrancar (solo en maquina virtual).

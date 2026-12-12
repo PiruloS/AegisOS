@@ -1,6 +1,7 @@
 #include "backupscreens.hpp"
 #include "displayfit.hpp"
 #include "choicelist.hpp"
+#include "reslist.hpp"
 #include "advscreens.hpp"
 #include "retrologic.hpp"
 #include "syslogic.hpp"
@@ -1720,34 +1721,56 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
     // 0.8.5: resolution list. The values are the modes the screen really offers (xrandr, via display_info), with
     // "Automatico (recomendado)" first = the panel's own mode. The change keeps the "Conservar?" question.
-    auto open_resolution_list = [&]() {
-        refresh_display();
-        const int pi = display_primary_index();
-        if (!disp.available || pi < 0 || disp.outputs[pi].modes.empty()) {
-            set_toast("No hay resoluciones disponibles");
-            return;
+    // 0.8.6: with several screens the list follows them (reslist.hpp): the lit one, a screen chooser first, or in
+    // duplicate only the modes both share (aegisd then sets them on every mirrored screen).
+    auto open_modes_of = [&](const aegis::ResPlan& plan, int oi) {
+        const aegis::DisplayOutputItem out = disp.outputs[size_t(oi)];
+        const bool dup = plan.kind == aegis::ResPlan::Kind::DUPLICATE;
+        std::vector<std::string> labels, modes;
+        int cur = aegis::mode_list(out, dup ? plan.modes : out.modes, &labels, &modes);
+        if (dup) {
+            // No "Automatico" row: each screen's own best mode would break the mirror.
+            if (plan.modes.empty()) { set_toast("Duplicado: las pantallas no comparten ninguna resolucion"); return; }
+            labels.erase(labels.begin());
+            modes.erase(modes.begin());
+            cur = std::max(0, cur - 1);
+            set_toast("Duplicado: misma resolucion en ambas");
         }
-        const aegis::DisplayOutputItem out = disp.outputs[pi];
-        std::vector<std::string> labels{out.preferred.empty() ? std::string("Automatico (recomendado)") : "Automatico (recomendado: " + out.preferred + ")"};
-        int cur = (out.preferred.empty() || out.mode == out.preferred) ? 0 : -1;
-        for (size_t i = 0; i < out.modes.size(); ++i) {
-            labels.push_back(out.modes[i] + (out.modes[i] == out.preferred ? " (nativa)" : ""));
-            if (cur < 0 && out.modes[i] == out.mode) cur = int(i) + 1;
-        }
-        if (cur < 0) cur = 0;
-        const std::vector<std::string> modes = out.modes;
-        pick_from("Resolucion de la pantalla", labels, cur, [&, out, modes](int i) {
-            if (i == 0) {
-                if (!out.preferred.empty() && out.mode != out.preferred) {
+        pick_from(aegis::mode_list_title(disp, plan, oi), labels, cur, [&, out, modes, dup](int i) {
+            if (!dup && i == 0) {
+                if (!dup && !out.preferred.empty() && out.mode != out.preferred) {
                     display_change("{\"cmd\":\"display_set_resolution\",\"device\":\"" + json_escape(out.name) + "\",\"resolution\":\"" + json_escape(out.preferred) + "\"}",
                                    "Resolucion: Automatica (" + out.preferred + ")");
                 }
                 apply_ui_prefs_cmd(R"({"cmd":"set_ui_prefs","resolution":"auto"})", "Resolucion: Automatica");
             } else {
-                display_change("{\"cmd\":\"display_set_resolution\",\"device\":\"" + json_escape(out.name) + "\",\"resolution\":\"" + json_escape(modes[size_t(i - 1)]) + "\"}",
-                               "Resolucion " + out.name + ": " + modes[size_t(i - 1)]);
+                display_change("{\"cmd\":\"display_set_resolution\",\"device\":\"" + json_escape(out.name) + "\",\"resolution\":\"" + json_escape(modes[size_t(i)]) + "\"}",
+                               "Resolucion " + out.name + ": " + modes[size_t(i)]);
             }
         });
+    };
+    auto open_resolution_list = [&]() {
+        refresh_display();
+        const aegis::ResPlan plan = aegis::plan_resolution(disp);
+        if (!disp.available || plan.kind == aegis::ResPlan::Kind::NONE) {
+            set_toast("No hay resoluciones disponibles");
+            return;
+        }
+        if (plan.kind != aegis::ResPlan::Kind::CHOOSE) {
+            open_modes_of(plan, plan.outs[0]);
+            return;
+        }
+        std::vector<std::string> labels;
+        int cur = 0;
+        for (size_t k = 0; k < plan.outs.size(); ++k) {
+            labels.push_back(aegis::screen_choice_label(disp, plan.outs[k]));
+            if (disp.outputs[size_t(plan.outs[k])].primary) cur = int(k);
+        }
+        // The pick always opens the next list (also on the screen in use), so the "only closes" rule does not apply.
+        main_pop.show("Elegir pantalla", labels, cur, nullptr);
+        main_pop.cur = -1;  // no "*": each row already says its resolution
+        main_pop.apply = [&, plan](int k) { open_modes_of(plan, plan.outs[size_t(k)]); dirty = true; };
+        dirty = true;
     };
 
     // 0.8.5: every settings row with 3 or more values opens a list (Enter, or Left/Right). Rows that are a slider
@@ -4726,7 +4749,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         {"Teclado Virtual en Pantalla", osk_lbl},
                         {"Pantallas (Duplicar / Ampliar)", disp.available ? (display_layout_name(disp.layout) + " (" + std::to_string(display_connected_count()) + ")") : std::string("Sin datos")},
                         {"Resolucion de la Pantalla Principal", [&]() -> std::string {
-                            int pi = display_primary_index();
+                            // 0.8.6: the screen the list talks about (the lit one when the main one is off)
+                            const aegis::ResPlan rp = aegis::plan_resolution(disp);
+                            if (rp.kind == aegis::ResPlan::Kind::CHOOSE) return std::to_string(rp.outs.size()) + " pantallas";
+                            int pi = rp.outs.empty() ? display_primary_index() : rp.outs[0];
                             return (pi >= 0 && !disp.outputs[pi].mode.empty()) ? disp.outputs[pi].mode : std::string("Auto");
                         }()},
                         {"Configurar Botones del Mando (< reinicia)", st.pad_custom ? "Personalizado" : "Predeterminado"},

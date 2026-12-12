@@ -1000,6 +1000,11 @@ inline const Pair* exact_table(size_t* n) {
         {"No hay zonas horarias disponibles", "No time zones available"},
         {"Nucleo del juego", "Game core"},
         {"MAME 2003 Plus", "MAME 2003 Plus"},
+        // 0.8.6: resolution list with several screens
+        {"Elegir pantalla", "Choose screen"},
+        {"Resolucion (Duplicado)", "Resolution (Duplicate)"},
+        {"Duplicado: misma resolucion en ambas", "Duplicate: same resolution on both"},
+        {"Duplicado: las pantallas no comparten ninguna resolucion", "Duplicate: the screens share no resolution"},
     };
     *n = sizeof(t) / sizeof(t[0]);
     return t;
@@ -1152,6 +1157,8 @@ inline const Pair* prefix_table(size_t* n) {
         {"Wi-Fi: ", "Wi-Fi: "},
         {"Bluetooth: ", "Bluetooth: "},
         {"Automatico (recomendado: ", "Automatic (recommended: "},
+        {"Resolucion de Pantalla ", "Resolution of Screen "},
+        {"Pantalla ", "Screen "},
     };
     *n = sizeof(t) / sizeof(t[0]);
     return t;
@@ -1205,6 +1212,8 @@ inline const Pair* suffix_table(size_t* n) {
         {" por instalar", " to install"},
         {" (nativa)", " (native)"},
         {" (normal)", " (normal)"},
+        {" pantallas", " screens"},
+        {": apagada", ": off"},
     };
     *n = sizeof(t) / sizeof(t[0]);
     return t;

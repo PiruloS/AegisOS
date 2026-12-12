@@ -34,7 +34,9 @@ with Vm(print, out, uefi_disk=iso, snapshot_boot=True) as vm:
         key(k)
     time.sleep(2)
     shot("inicio")
-    for k in ("s", "down", "right", "down", "down", "ret"):  # Ajustes > Pantalla y Cursor > Resolucion
+    key("s")
+    time.sleep(3)  # 0.8.6: la TV tarda en abrir Ajustes; sin esta espera se perdia el "Abajo"
+    for k in ("down", "right", "down", "down", "ret"):  # Pantalla y Cursor > Resolucion
         key(k)
     time.sleep(3)
     shot("lista_resolucion")

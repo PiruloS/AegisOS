@@ -159,7 +159,8 @@ def one(ctx, disk, res, state):
             bad.append(f"la lista del cursor no abrio con 3 valores ({info['lista_cursor']})")
         else:
             _key("down")
-            s2 = _ui_wait(vm, lambda x: x.get("choice_idx") != s.get("choice_idx"), timeout=8)
+            time.sleep(2)  # 0.8.6: la TV reescribe su estado cada ~1 s; leer antes daba un falso "Abajo no movio" (1280x720)
+            s2 = _ui_wait(vm, lambda x: x.get("choice_idx") != s.get("choice_idx"), timeout=10)
             if s2.get("choice_idx") == s.get("choice_idx"):
                 bad.append("Abajo no movio la lista")
             _key("esc")
