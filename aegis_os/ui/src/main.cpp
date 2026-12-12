@@ -2,6 +2,8 @@
 #include "advscreens.hpp"
 #include "retrologic.hpp"
 #include "syslogic.hpp"
+#include "keymap.hpp"
+#include "powerkey.hpp"
 #include "updatescreens.hpp"
 #include "design.hpp"
 #include "padscreens.hpp"
@@ -527,7 +529,8 @@ public:
         for (auto& l : lanes_) if (l.th.joinable()) l.th.join();
     }
     // False when the same slow request is already queued or running (a second press of "scan" does nothing).
-    bool post(const std::string& req, Callback cb = {}) {
+    // quiet (0.8.1): the answer of a poll does not ask for a redraw by itself (see drain).
+    bool post(const std::string& req, Callback cb = {}, bool quiet = false) {
         const bool slow = is_slow_cmd(req);
         Lane& l = lanes_[slow ? 1 : 0];
         {
@@ -536,20 +539,24 @@ public:
                 std::lock_guard<std::mutex> ik(inflight_mu_);
                 if (!inflight_.insert(req).second) return false;
             }
-            l.q.push_back(Job{req, std::move(cb)});
+            l.q.push_back(Job{req, std::move(cb), quiet});
         }
         l.cv.notify_one();
         return true;
     }
-    // Main thread: run the callbacks of finished calls. Returns true if any ran.
+    // Main thread: run the callbacks of finished calls. Returns true if any that is not quiet ran.
     bool drain() {
         std::deque<Done> d;
         {
             std::lock_guard<std::mutex> lk(done_mu_);
             d.swap(done_);
         }
-        for (auto& x : d) if (x.cb) x.cb(x.raw);
-        return !d.empty();
+        bool loud = false;
+        for (auto& x : d) {
+            if (x.cb) x.cb(x.raw);
+            if (!x.quiet) loud = true;
+        }
+        return loud;
     }
     bool busy() {
         std::lock_guard<std::mutex> lk(inflight_mu_);
@@ -557,8 +564,8 @@ public:
     }
 
 private:
-    struct Job { std::string req; Callback cb; };
-    struct Done { Callback cb; std::string raw; };
+    struct Job { std::string req; Callback cb; bool quiet = false; };
+    struct Done { Callback cb; std::string raw; bool quiet = false; };
     struct Lane {
         std::mutex mu;
         std::condition_variable cv;
@@ -585,7 +592,7 @@ private:
             }
             {
                 std::lock_guard<std::mutex> lk(done_mu_);
-                done_.push_back(Done{std::move(j.cb), std::move(raw)});
+                done_.push_back(Done{std::move(j.cb), std::move(raw), j.quiet});
             }
             SDL_Event ev;  // wake the main loop, which may be waiting in SDL_WaitEventTimeout
             SDL_zero(ev);
@@ -642,7 +649,11 @@ std::string json_escape(const std::string& s) {
     return out;
 }
 
-void write_ui_status(int w, int h, const char* driver, ScreenMode mode, ModalKind modal, const aegis::DaemonStatus& st) {
+// 0.8.1: extra fields for the QEMU cases (install row, cursor, power key question, Apagando screen).
+struct UiExtra { bool install_hidden = false, cursor_vis = false, power_ask = false, shutting = false; int settings_idx = 0; };
+
+void write_ui_status(int w, int h, const char* driver, ScreenMode mode, ModalKind modal, const aegis::DaemonStatus& st,
+                     const UiExtra& x = UiExtra{}) {
     std::ofstream out(kUiStatusFile);
     if (!out) return;
     const char* mode_s = "streaming";
@@ -667,6 +678,11 @@ void write_ui_status(int w, int h, const char* driver, ScreenMode mode, ModalKin
         << "  \"boots\": " << st.boots << ",\n"
         << "  \"restored\": " << (st.restored ? "true" : "false") << ",\n"
         << "  \"version\": \"" << st.version << "\",\n"
+        << "  \"install_row_hidden\": " << (x.install_hidden ? "true" : "false") << ",\n"
+        << "  \"cursor_visible\": " << (x.cursor_vis ? "true" : "false") << ",\n"
+        << "  \"power_ask\": " << (x.power_ask ? "true" : "false") << ",\n"
+        << "  \"shutting\": " << (x.shutting ? "true" : "false") << ",\n"
+        << "  \"settings_idx\": " << x.settings_idx << ",\n"
         << "  \"phase\": " << st.phase << "\n"
         << "}\n";
 }
@@ -892,6 +908,11 @@ int main(int argc, char** argv) {
     std::fflush(stderr);
     SDL_RendererInfo rinfo{};
     SDL_GetRendererInfo(ren, &rinfo);
+    // 0.8.1 (fix_rendimiento_081.md 3.1): say which renderer runs; with the software one, skip the costly effects
+    // (the per-game full-screen backdrop and the top bar fade).
+    const bool soft_render = rinfo.name && std::strcmp(rinfo.name, "software") == 0;
+    std::fprintf(stderr, "aegis-ui renderer=%s light_fx=%d\n", rinfo.name ? rinfo.name : "?", soft_render ? 1 : 0);
+    std::fflush(stderr);
 
     aegis::DaemonStatus st = fetch_status(sock_path);
     aegis::i18n::set_language(st.lang);
@@ -1141,6 +1162,13 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     ModalKind adv_return = ModalKind::SETTINGS;  // where Back goes (the game card when the page came from it)
     aegis::advui::Countdown power_cd;      // "the PC turns off in 60 s"
     aegis::advui::TimeCtl time_ctl;        // Settings > Hora e idioma
+    aegis::advui::InstallRow install_row;  // 0.8.1: hides Sistema > Instalar en Disco Interno on an installed system
+    bool install_row_loaded = false;
+    int pk_drawn = 0;                      // what the power key question / install row showed at the last redraw
+    long long install_row_at = 0;
+    aegis::advui::PowerKeyCtl power_key;   // 0.8.1: "Apagar el equipo?" after the power key (aegisd power_key)
+    aegis::advui::ShutScreen shut_scr;     // 0.8.1: fixed "Apagando..." / "Reiniciando..." screen
+    aegis::keymap::Ask key_ask = aegis::keymap::Ask::NONE;  // question opened by a key (power key, Alt+F4)
     bool time_loaded = false;
     long long time_load_at = 0;
     auto power_busy_ts = std::chrono::steady_clock::now();  // last moment a game / app / long job was running
@@ -1509,6 +1537,15 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     };
     backup_env.busy_toast = [&](const std::string& msg) { set_busy_toast(msg); };
     backup_env.clear_toast = [&]() { toast_until = std::chrono::steady_clock::now(); dirty = true; };
+    // 0.8.1: the same, but an answer does not redraw the screen. For the polls (power key every 500 ms, sys_about):
+    // a full redraw twice a second took a whole CPU core with the software renderer. The caller sets dirty when
+    // what it shows changed.
+    aegis::backupui::Env quiet_env = backup_env;
+    quiet_env.post = [&](const std::string& cmd, std::function<void(const std::string&)> cb) {
+        return g_async.post(cmd, [cb](const std::string& raw) {
+            if (cb) cb(raw);
+        }, true);
+    };
     auto open_backup_screen = [&](bool safe_mode) {
         backup_ui.open(backup_env, safe_mode, st.safe_reason);
         modal = ModalKind::BACKUP;
@@ -1661,7 +1698,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 int ns = (step_dir == 0) ? ((st.cursor_speed % 5) + 1) : std::clamp(st.cursor_speed + delta, 1, 5);
                 query_unix_socket(sock_path, "{\"cmd\":\"set_cursor_prefs\",\"cursor_mode\":\"" + st.cursor_mode + "\",\"cursor_speed\":" + std::to_string(ns) + "}");
                 st = fetch_status(sock_path);
-                set_toast("Sensibilidad Giroscopio: " + std::to_string(st.cursor_speed) + "x");
+                set_toast("Velocidad del cursor: " + std::to_string(st.cursor_speed) + "x");
             } else if (row == 2) {
                 const char* ress[] = {"auto", "1280x720", "1280x800", "1920x1080"};
                 int ri = 0;
@@ -1917,6 +1954,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     confirm_reboot = true;
                     set_toast("Pulsa de nuevo para REINICIAR el PC");
                 } else {
+                    shut_scr.start(aegis::advui::ShutScreen::What::REBOOT, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_ts).count());
                     query_unix_socket(sock_path, R"({"cmd":"power_action","action":"reboot"})");
                     set_toast("Reiniciando sistema...");
                 }
@@ -1925,6 +1963,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     confirm_poweroff = true;
                     set_toast("Pulsa de nuevo para APAGAR el PC");
                 } else {
+                    shut_scr.start(aegis::advui::ShutScreen::What::POWEROFF, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_ts).count());
                     query_unix_socket(sock_path, R"({"cmd":"power_action","action":"poweroff"})");
                     set_toast("Apagando sistema...");
                 }
@@ -2362,6 +2401,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 set_focus = 1;
                 settings_idx = 0;
             } else {
+                if (aegis::advui::settings_row_skipped(set_cat, settings_idx, install_row.hidden())) return;
                 trigger_setting_row(set_cat, settings_idx, 0, true);
             }
             return;
@@ -2867,6 +2907,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
         if (modal == ModalKind::SETTINGS) {
             int max_r = kSettingsRowsPerCat[std::clamp(set_cat, 0, kSettingsCatCount - 1)];
+            if (aegis::advui::settings_row_skipped(set_cat, settings_idx, install_row.hidden())) settings_idx = aegis::advui::settings_step_row(set_cat, settings_idx, 1, max_r, true);
             if (set_focus == 0) {
                 if (dir == "up") { set_cat = (set_cat + kSettingsCatCount - 1) % kSettingsCatCount; settings_idx = 0; }
                 else if (dir == "down") { set_cat = (set_cat + 1) % kSettingsCatCount; settings_idx = 0; }
@@ -2875,8 +2916,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             } else {
                 // Rows that change with left / right (the others: left goes back to the category list).
                 bool is_horiz_row = aegis::settings_row_is_horizontal(set_cat, settings_idx);
-                if (dir == "up") settings_idx = (settings_idx + max_r - 1) % max_r;
-                else if (dir == "down") settings_idx = (settings_idx + 1) % max_r;
+                if (dir == "up") settings_idx = aegis::advui::settings_step_row(set_cat, settings_idx, -1, max_r, install_row.hidden());
+                else if (dir == "down") settings_idx = aegis::advui::settings_step_row(set_cat, settings_idx, 1, max_r, install_row.hidden());
                 else if (dir == "left") {
                     if (is_horiz_row) trigger_setting_row(set_cat, settings_idx, -1, false);
                     else set_focus = 0;
@@ -3197,9 +3238,34 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     while (running) {
         bool typing_active = ((modal == ModalKind::HARDWARE && hw_wifi_prompt) || (modal == ModalKind::CUSTOMIZE && cust_stage > 0) || (modal == ModalKind::NONE && mode == ScreenMode::ARCADE_GAMES && rom_search_active));
         // One pad button, from a game controller (SDL button numbers, same on every brand) or a raw joystick.
+        // 0.8.1: the question box ("Apagar el equipo?" from the power key, or "Cerrar ...?" from Alt+F4 / Ctrl+Q).
+        auto ask_open = [&]() { return key_ask != aegis::keymap::Ask::NONE || power_key.showing; };
+        auto answer_ask = [&](bool yes, const char* by) {
+            dirty = true;
+            std::fprintf(stderr, "aegis-ui: question answered %s by %s\n", yes ? "yes" : "no", by);  // 0.8.2
+            std::fflush(stderr);
+            const bool power_q = power_key.showing || key_ask == aegis::keymap::Ask::POWER;
+            if (power_q) {
+                if (yes) {
+                    shut_scr.start(aegis::advui::ShutScreen::What::POWEROFF, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_ts).count());
+                    query_unix_socket(sock_path, power_key.yes());
+                } else if (power_key.showing) {
+                    power_key.no(quiet_env);
+                }
+            } else if (yes) {
+                if (st.arcade_active) query_unix_socket(sock_path, R"({"cmd":"arcade_stop"})");
+                else if (st.app_active) query_unix_socket(sock_path, R"({"cmd":"stop_active"})");
+                modal = ModalKind::NONE;
+            }
+            key_ask = aegis::keymap::Ask::NONE;
+        };
         auto on_pad_button = [&](int b, aegis::PadFamily fam, bool is_dpad) {
             dirty = true;
             if (!pad_in_use || active_family != fam) { pad_in_use = true; active_family = fam; }
+            if (ask_open()) {  // Accept = yes, any other button = no
+                if (!is_dpad) answer_ask(b == st.pad_accept, "pad");
+                return;
+            }
             if (modal == ModalKind::PAD_WIZARD) {
                 padw_capture(b);
                 return;
@@ -3296,7 +3362,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 cursor_ever_moved = true;
                 last_cursor_ts = std::chrono::steady_clock::now();
                 dirty = true;
-                if (ev.button.button == SDL_BUTTON_RIGHT) {
+                if (ask_open()) {  // a click answers the question: left = yes, right = no
+                    answer_ask(ev.button.button == SDL_BUTTON_LEFT, "mouse");
+                } else if (ev.button.button == SDL_BUTTON_RIGHT) {
                     handle_nav("back");
                 } else if (ev.button.button == SDL_BUTTON_LEFT) {
                     cursor_down = true;
@@ -3331,7 +3399,63 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             } else if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
                 if (pad_in_use) { pad_in_use = false; dirty = true; }
-                if (modal == ModalKind::HARDWARE && hw_wifi_prompt && k == SDLK_BACKSPACE) {
+                // 0.8.1: the keyboard map (keymap.hpp, list in docs/GUIA.md). Key::NONE keeps the old chain below.
+                namespace km = aegis::keymap;
+                const SDL_Keymod km_mods = SDL_Keymod(ev.key.keysym.mod);
+                const km::Key kk = km::map_key(int(k), ((km_mods & KMOD_SHIFT) ? km::MOD_SHIFT : 0) | ((km_mods & KMOD_CTRL) ? km::MOD_CTRL : 0) |
+                                                       ((km_mods & KMOD_ALT) ? km::MOD_ALT : 0), typing_active);
+                bool km_done = true;
+                if (ask_open()) {
+                    // 0.8.2: a key the map does not know (NONE) does not answer. The power button also reaches X
+                    // as a key that SDL may not name (no SDLK_POWER): in 0.8.1 that closed the question as "No".
+                    const bool power_scan = ev.key.keysym.scancode == SDL_SCANCODE_POWER;
+                    std::fprintf(stderr, "aegis-ui: key %d (scancode %d) while asking\n", int(k), int(ev.key.keysym.scancode));
+                    const km::AskResult ar = km::ask_answer(power_scan ? km::Key::POWER : kk);
+                    if (ar.close) answer_ask(ar.yes, "key");
+                } else if ((kk == km::Key::POWER || ev.key.keysym.scancode == SDL_SCANCODE_POWER) && power_key.reads_button()) {
+                    // 0.8.2: aegisd reads this same press and the question comes from it (power_key)
+                } else if (kk == km::Key::START) {
+                    dirty = true;
+                    modal = ModalKind::NONE;
+                    osk_open = false;
+                    rom_search_active = false;
+                    mode = ScreenMode::STREAMING;
+                    top_focus = 0;
+                } else if (kk == km::Key::POWER) {
+                    dirty = true;
+                    key_ask = km::Ask::POWER;
+                } else if (kk == km::Key::CLOSE_APP) {
+                    dirty = true;
+                    if (st.arcade_active || st.app_active) key_ask = km::Ask::CLOSE_APP;
+                    else set_toast("No hay ninguna app ni juego abierto");
+                } else if (kk == km::Key::VOL_UP || kk == km::Key::VOL_DOWN) {
+                    query_unix_socket(sock_path, "{\"cmd\":\"hw_audio_volume\",\"percent\":" + std::to_string(km::volume_after(st.audio_vol_pct, kk)) + "}");
+                    st = fetch_status(sock_path);
+                    set_toast("Volumen: " + std::to_string(st.audio_vol_pct) + "%");
+                    dirty = true;
+                } else if (kk == km::Key::VOL_MUTE) {
+                    query_unix_socket(sock_path, std::string("{\"cmd\":\"hw_audio_mute\",\"mute\":") + (st.audio_muted ? "false" : "true") + "}");
+                    st = fetch_status(sock_path);
+                    set_toast(st.audio_muted ? "Sonido silenciado" : "Sonido activado");
+                    dirty = true;
+                } else if (kk == km::Key::FOCUS_NEXT || kk == km::Key::FOCUS_PREV) {
+                    const bool nxt = kk == km::Key::FOCUS_NEXT;
+                    handle_nav(modal == ModalKind::NONE ? (nxt ? "right" : "left") : (nxt ? "down" : "up"));
+                } else if (kk == km::Key::PAGE_UP || kk == km::Key::PAGE_DOWN) {
+                    for (int i = 0; i < 5; ++i) handle_nav(kk == km::Key::PAGE_DOWN ? "down" : "up");
+                } else if ((kk == km::Key::FIRST || kk == km::Key::LAST) && modal == ModalKind::SETTINGS && set_focus == 1) {
+                    const int n = kSettingsRowsPerCat[std::clamp(set_cat, 0, kSettingsCatCount - 1)];
+                    settings_idx = (kk == km::Key::FIRST) ? 0 : n - 1;
+                    if (aegis::advui::settings_row_skipped(set_cat, settings_idx, install_row.hidden()))
+                        settings_idx = aegis::advui::settings_step_row(set_cat, settings_idx, 1, n, true);
+                    dirty = true;
+                } else {
+                    // shortcut: Inicio / Fin only jump in Ajustes; the other lists wrap around and have no index here.
+                    km_done = false;
+                }
+                if (km_done) {
+                    // handled by the keyboard map
+                } else if (modal == ModalKind::HARDWARE && hw_wifi_prompt && k == SDLK_BACKSPACE) {
                     dirty = true;
                     std::string& bs = (hw_hidden && hw_hidden_stage == 1) ? hw_wifi_ssid : hw_wifi_psk;
                     if (!bs.empty()) bs.pop_back();
@@ -3596,7 +3720,13 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             st = std::move(next_st);
             sync_live_appearance();
             systems = build_systems(st.games);
-            write_ui_status(width, height, rinfo.name, mode, modal, st);
+            UiExtra ux;
+            ux.install_hidden = install_row.hidden();
+            ux.cursor_vis = cursor_was_vis;
+            ux.power_ask = power_key.showing || key_ask == aegis::keymap::Ask::POWER;
+            ux.shutting = shut_scr.on();
+            ux.settings_idx = settings_idx;
+            write_ui_status(width, height, rinfo.name, mode, modal, st, ux);
         }
 
         // Safe mode (the daemon sees /tmp/aegis_safe_mode): explain what happened and offer the way out, once.
@@ -3682,6 +3812,13 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         // Wave 7: the time zone and the 12 / 24 hour format come from the daemon (sys_time_get); TZ is set for the TV.
         {
             const long long tms = std::chrono::duration_cast<std::chrono::milliseconds>(now - start_ts).count();
+            if (!install_row_loaded && st.connected && !install_row.busy) {
+                install_row_loaded = true;
+                install_row_at = tms;
+                install_row.load(quiet_env);
+            } else if (install_row_loaded && !install_row.known && !install_row.busy && tms - install_row_at > 30000) {
+                install_row_loaded = false;  // no answer yet (daemon starting, or an old one): ask again
+            }
             if (!time_loaded && st.connected) {
                 time_loaded = true;
                 time_load_at = tms;
@@ -3705,9 +3842,25 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             dirty = true;
         }
 
-        bool cursor_vis = (st.cursor_mode == "always") ||
-            (st.cursor_mode != "hidden" && cursor_ever_moved &&
-             std::chrono::duration_cast<std::chrono::milliseconds>(now - last_cursor_ts).count() < 5000);
+        bool cursor_vis = aegis::keymap::cursor_visible(st.cursor_mode, cursor_ever_moved,
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - last_cursor_ts).count(),
+            shut_scr.on() || power_key.showing || key_ask != aegis::keymap::Ask::NONE || power_cd.active);
+        // 0.8.1: the power key question (aegisd power_key) and the fixed "Apagando..." screen.
+        {
+            const long long pk_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - start_ts).count();
+            if (st.connected && !shut_scr.on() && !st.arcade_active && !st.app_active) power_key.watch(pk_ms, quiet_env);
+            // the answers come later (quiet_env does not redraw): redraw only when what is shown changed
+            const int pk_now = power_key.showing ? 1000 + power_key.seconds_left : (install_row.hidden() ? 1 : 0);
+            if (pk_now != pk_drawn) { pk_drawn = pk_now; dirty = true; }
+            if (power_cd.active && power_cd.seconds_left <= 1 && !shut_scr.on()) {
+                shut_scr.start(aegis::advui::ShutScreen::What::POWEROFF, pk_ms);  // the idle countdown ends now
+                dirty = true;
+            }
+            if (shut_scr.expired(pk_ms)) {
+                set_toast("El equipo no se apago. Prueba otra vez.");
+                dirty = true;
+            }
+        }
         if (cursor_vis != cursor_was_vis) {
             cursor_was_vis = cursor_vis;
             dirty = true;
@@ -3833,7 +3986,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         if (in_arcade && st.bg_per_system && !sys_bg_shown.empty()) {
             if (SDL_Texture* sb = system_backdrop(sys_bg_shown)) cur_bg = sb;
         }
-        if (mode == ScreenMode::ARCADE_GAMES) {
+        if (mode == ScreenMode::ARCADE_GAMES && !soft_render) {
             auto g_list = games_for_system(st.games, systems[wheel_idx].key, rom_search);
             if (!g_list.empty() && game_idx < int(g_list.size())) {
                 const auto& g = g_list[game_idx];
@@ -3849,7 +4002,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
         // Soft top-bar gradient fade pre-baked cleanly in 1 draw
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-        if (top_scrim_tex) {
+        if (top_scrim_tex && !soft_render) {
             SDL_Rect scrim_dst{0, 0, width, m.top_y + m.pill_h + px(18)};
             SDL_RenderCopy(ren, top_scrim_tex, nullptr, &scrim_dst);
         }
@@ -4263,7 +4416,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     std::string osk_lbl = (st.osk_mode == "always") ? "Siempre" : ((st.osk_mode == "off") ? "Oculto" : "Auto");
                     opts = {
                         {"Modo Cursor Virtual", st.cursor_mode},
-                        {"Sensibilidad Giroscopio", std::to_string(st.cursor_speed) + "x"},
+                        {"Velocidad del cursor", std::to_string(st.cursor_speed) + "x"},
                         {"Resolucion Pantalla", st.resolution.empty() ? "Auto" : st.resolution},
                         {"HDMI 720p DRM Streaming", st.switch_hdmi_720p ? "Activado" : "Desactivado"},
                         {"Teclado Virtual en Pantalla", osk_lbl},
@@ -4323,14 +4476,14 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     opts = {
                         {"Instalar en Disco Interno", "Ventoy / USB -> SSD"},
                         {"Olvidar celulares (PIN nuevo)", confirm_forget ? "CONFIRMAR" : rem_val},
-                        {"Guardar Configuracion Persistente", sys_val},
+                        {"Guardar Configuracion Persistente", std::string("Guardar ahora")},
                         {"Asistente de Configuracion Inicial", "Abrir guia"},
                         {"Reiniciar Interfaz Grafica", "aegis-ui"},
                         {"Reiniciar Equipo", confirm_reboot ? "CONFIRMAR REINICIO" : "Sistema"},
                         {"Apagar Equipo", confirm_poweroff ? "CONFIRMAR APAGADO" : "Sistema"},
                         {"Pedir PIN en Web y Control", st.require_pin ? "Activado" : "Desactivado"},
                         {"Guardar Diagnostico (USB)", "Para pedir ayuda"},
-                        {"Energia", aegis::advui::idle_label(st.power_idle_off_min)},
+                        {"Apagar el equipo sin uso", aegis::advui::idle_label(st.power_idle_off_min)},
                         {"Informacion y mantenimiento", "Acerca de, USB, registros"},
                     };
                 }
@@ -4338,8 +4491,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 int row_y = my;
                 // Wave 7: some categories have more rows than fit; the list scrolls to keep the focused row in view.
                 const int set_vis = std::max(3, (mr.y + mr.h - px(20) - my) / px(48));
-                const int set_first = (set_focus == 1 && settings_idx >= set_vis) ? (settings_idx - set_vis + 1) : 0;
-                for (int i = set_first; i < int(opts.size()) && i < set_first + set_vis; ++i) {
+                const int skip0 = aegis::advui::settings_row_skipped(set_cat, 0, install_row.hidden()) ? 1 : 0;  // hidden row 0
+                if (skip0 && settings_idx == 0) settings_idx = 1;
+                const int set_first = (set_focus == 1 && settings_idx - skip0 >= set_vis) ? (settings_idx - skip0 - set_vis + 1) : 0;
+                for (int i = set_first + skip0; i < int(opts.size()) && i < set_first + skip0 + set_vis; ++i) {
                     SDL_Rect rr{right_x, row_y, right_w, px(42)};
                     bool sel = (set_focus == 1 && i == settings_idx);
                     bool warn = (set_cat == 4 && ((i == 5 && confirm_reboot) || (i == 6 && confirm_poweroff)));
@@ -4928,6 +5083,12 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     aegis::blit_text(ren, f_small, hl, aegis::TEXT, mx, my, false, {}, modal_w - px(56));
                     my += px(31);
                 }
+                int kn = 0;  // 0.8.1: the keyboard (keymap.hpp)
+                const char* const* kl = aegis::keymap::help_lines(&kn);
+                for (int i = 0; i < kn && my < mr.y + mr.h - px(70); ++i) {
+                    aegis::blit_text(ren, f_tiny, kl[i], aegis::MUTED, mx, my, false, {}, modal_w - px(56));
+                    my += px(24);
+                }
                 aegis::blit_text(ren, f_tiny, "Pulsa cualquier boton para cerrar", aegis::MUTED, mx, mr.y + mr.h - px(40));
             }
         }
@@ -5024,6 +5185,31 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             aegis::advui::Fonts cf;
             cf.big = f_big; cf.mid = f_mid; cf.small = f_small; cf.tiny = f_tiny;
             aegis::advui::draw_countdown(ren, power_cd, cf, width, height, m.scale);
+        }
+
+        // 0.8.1: the question box of the power key and of Alt+F4 / Ctrl+Q, over everything.
+        if ((key_ask != aegis::keymap::Ask::NONE || power_key.showing) && !shut_scr.on()) {
+            const bool pq = power_key.showing || key_ask == aegis::keymap::Ask::POWER;
+            const int qw = std::min(width - px(80), px(640)), qh = px(200);
+            SDL_Rect qr{(width - qw) / 2, (height - qh) / 2, qw, qh};
+            aegis::blit_rounded_box(ren, qr, px(16), Color{10, 15, 26, 250}, pal.primary, 2, true);
+            const std::string q = pq ? std::string("Apagar el equipo?")
+                                     : ("Cerrar " + (st.app_name.empty() ? std::string("la app o el juego") : st.app_name) + "?");
+            aegis::blit_text(ren, f_big, q, aegis::TEXT, qr.x + px(28), qr.y + px(26), false, {}, qw - px(56));
+            const std::string yes_k = aegis::pad_button_name(pad_in_use ? active_family : aegis::PadFamily::XBOX, st.pad_accept);
+            aegis::blit_text(ren, f_small, "Si: " + yes_k + " o Enter", pal.arcade, qr.x + px(28), qr.y + px(96));
+            aegis::blit_text(ren, f_small, "No: cualquier otro boton o Esc", aegis::MUTED, qr.x + px(28), qr.y + px(132));
+            if (power_key.showing && power_key.seconds_left > 0)
+                aegis::blit_text(ren, f_tiny, "Se apaga sola en " + std::to_string(power_key.seconds_left) + " s", aegis::MUTED, qr.x + qw - px(220), qr.y + px(30));
+        }
+
+        // 0.8.1: fixed "Apagando..." / "Reiniciando..." screen: it does not need the cursor, so it never looks frozen.
+        if (shut_scr.on()) {
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_Rect full{0, 0, width, height};
+            SDL_RenderFillRect(ren, &full);
+            aegis::blit_text(ren, f_big, shut_scr.title(), aegis::TEXT, width / 2 - px(140), height / 2 - px(40));
+            aegis::blit_text(ren, f_small, shut_scr.note(), aegis::MUTED, width / 2 - px(260), height / 2 + px(20), false, {}, px(560));
         }
 
         if (cursor_vis) {

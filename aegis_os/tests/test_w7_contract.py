@@ -24,6 +24,8 @@ REQUIRED = {
            "update_ack_failed", "update_reboot"],
     "7A": ["retro_prefs_get", "retro_pref_set", "retro_prefs_reset", "retro_caps", "remap_save", "remap_clear",
            "power_caps", "power_set", "power_pending", "power_cancel", "ui_pref_set"],
+    # 0.8.1: power key contract (fix_apagado_081.md) and the installer (ya_instalado on an installed system)
+    "081": ["power_key", "power_key_ack", "power_key_cancel", "install_start"],
 }
 # En curso (Item C-Go: oleada7_ajustes_faltantes.md 7C-2; Item D-Go): skip hasta que existan.
 PENDING = {
@@ -86,7 +88,8 @@ class CommandsTest(unittest.TestCase):
 
     def test_e2e_w7_imports_and_case_list(self):
         from aegis_build import e2e_w7
-        self.assertEqual(set(e2e_w7.ALL_W7_CASES), {"w7_prefs", "w7_power", "w7_sys", "w7_api_contract", "w7_update_net"})
+        self.assertEqual(set(e2e_w7.ALL_W7_CASES), {"w7_prefs", "w7_power", "w7_sys", "w7_api_contract", "w7_update_net",
+                                                  "w7_install_row", "w7_input", "w7_pwr_live", "w7_pwr_installed"})
         for c in e2e_w7.W7_GROUP:
             self.assertIn(c, e2e_w7._FUNCS)
             self.assertIn(c, e2e_w7._TITLES)

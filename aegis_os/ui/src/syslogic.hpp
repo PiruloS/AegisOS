@@ -617,5 +617,40 @@ private:
     }
 };
 
+// 0.8.1: the row "Instalar en Disco Interno" shows only on live media. The answer of sys_about says live_media; when
+// the answer is missing (old aegisd, no answer) the row stays visible, as before.
+struct InstallRow {
+    bool known = false, live = true;
+    bool busy = false;
+
+    bool hidden() const { return known && !live; }
+
+    void take(const std::string& raw) {
+        if (raw.empty() || !reply_ok(raw)) return;
+        if (raw.find("\"live_media\"") == std::string::npos) return;
+        live = detail::extract_bool(raw, "live_media", true);
+        known = true;
+    }
+
+    void load(Env& e) {
+        if (!e.post) { take(e.rpc ? e.rpc(R"({"cmd":"sys_about"})") : ""); return; }
+        busy = true;
+        if (!e.post(R"({"cmd":"sys_about"})", [this](const std::string& raw) { busy = false; take(raw); })) busy = false;
+    }
+};
+
+// Rows of one settings category as the user sees them: row 0 of "Sistema" (category 4) is skipped when hidden.
+inline bool settings_row_skipped(int cat, int row, bool install_hidden) { return install_hidden && cat == 4 && row == 0; }
+
+// Next focused row after up (-1) / down (+1), skipping a hidden row; n is the row count of the category.
+inline int settings_step_row(int cat, int row, int dir, int n, bool install_hidden) {
+    int r = row;
+    for (int k = 0; k < n; ++k) {
+        r = (r + dir + n) % n;
+        if (!settings_row_skipped(cat, r, install_hidden)) return r;
+    }
+    return row;
+}
+
 }  // namespace advui
 }  // namespace aegis

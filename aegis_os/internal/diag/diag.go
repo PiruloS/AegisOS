@@ -187,6 +187,15 @@ func DefaultOptions(statePath, version string) Options {
 			{"lsusb", []string{"lsusb"}},
 			{"ip_addr", []string{"ip", "-brief", "addr"}},
 			{"governor", []string{"sh", "-c", "cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>&1; cat /proc/swaps"}},
+			// Performance / video: what the TV draws with and how fast the CPU runs.
+			{"gpu_pci", []string{"sh", "-c", "lspci -nnk 2>&1 | grep -iA3 -E 'vga|3d|display' || for d in /sys/bus/pci/devices/*; do echo \"$d vendor=$(cat $d/vendor) device=$(cat $d/device) class=$(cat $d/class) driver=$(basename $(readlink $d/driver 2>/dev/null) 2>/dev/null)\"; done"}},
+			{"video_driver", []string{"sh", "-c", "ls -l /dev/dri 2>&1; grep -hE 'DRIVER=|PCI_ID=' /sys/class/drm/card*/device/uevent 2>&1; grep -hiE 'LoadModule|modeset\\(|intel\\(|glamor|AIGLX|DRI3|Screen 0|Using config' /tmp/xorg.log 2>&1 | head -n 60; echo ---; cat /tmp/aegis_power.log 2>&1"}},
+			{"ui_render", []string{"sh", "-c", "P=$(pgrep -o aegis-ui); echo pid=$P; tr '\\0' '\\n' < /proc/$P/environ 2>&1 | grep -E 'SDL|DISPLAY|LIBGL|MESA'; DISPLAY=:0 glxinfo -B 2>&1 | head -n 25; DISPLAY=:0 xrandr --current 2>&1 | head -n 12; cat /tmp/aegis_ui_status.json 2>&1 | head -c 600"}},
+			{"ui_cpu", []string{"sh", "-c", "ps -o pid,pcpu,rss,args | grep -E 'aegis|Xorg' | grep -v grep; top -b -n 1 2>&1 | head -n 15"}},
+			{"cpu_freq", []string{"sh", "-c", "for f in scaling_driver scaling_governor scaling_available_governors scaling_cur_freq scaling_min_freq scaling_max_freq; do echo $f=$(cat /sys/devices/system/cpu/cpu0/cpufreq/$f 2>&1); done; echo pstate=$(cat /sys/devices/system/cpu/intel_pstate/status 2>&1); grep MHz /proc/cpuinfo | head -n 4; for p in /sys/class/power_supply/*; do echo $p type=$(cat $p/type) online=$(cat $p/online 2>/dev/null); done"}},
+			{"dmesg_i915", []string{"sh", "-c", "dmesg | grep -iE 'i915|drm|dmc|guc|huc|firmware|glamor' | tail -n 80"}},
+			// Mouse / touchpad: which input devices exist and which kernel modules drive them.
+			{"dev_input", []string{"sh", "-c", "ls -l /dev/input 2>&1; lsmod 2>&1 | grep -iE 'hid|i2c|psmouse|input|lpss|pinctrl|uinput|mt'; grep -hiE 'LoadModule: \"(libinput|evdev)|libinput|evdev|touchpad|mouse' /tmp/xorg.log 2>&1 | head -n 30"}},
 		},
 	}
 }

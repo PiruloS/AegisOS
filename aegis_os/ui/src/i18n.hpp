@@ -279,6 +279,20 @@ inline const Pair* exact_table(size_t* n) {
         {"No se cambio la version que usas.", "The version you use was not changed."},
         {"No hay otra version guardada", "There is no other saved version"},
         {"Reiniciando...", "Restarting..."},
+        // 0.8.1: keyboard map, power key question, Apagando screen, settings texts
+        {"Teclado: Windows = Inicio | Esc o Retroceso = atras | Enter o Espacio = aceptar", "Keyboard: Windows = Home | Esc or Backspace = back | Enter or Space = accept"},
+        {"Flechas = mover | Tab y Mayus+Tab = siguiente y anterior | Re Pag y Av Pag = saltar 5", "Arrows = move | Tab and Shift+Tab = next and previous | Page Up and Page Down = jump 5"},
+        {"Inicio y Fin = primero y ultimo (en Ajustes) | F1 = menu rapido | S = Ajustes", "Home and End = first and last (in Settings) | F1 = quick menu | S = Settings"},
+        {"Volumen y silencio = volumen del sistema | Apagar = pregunta | Alt+F4 o Ctrl+Q = cerrar la app", "Volume and mute = system volume | Power = asks | Alt+F4 or Ctrl+Q = close the app"},
+        {"No hay ninguna app ni juego abierto", "No app or game is open"},
+        {"Sonido silenciado", "Sound muted"},
+        {"Sonido activado", "Sound on"},
+        {"El equipo no se apago. Prueba otra vez.", "The PC did not turn off. Try again."},
+        {"Guardar ahora", "Save now"},
+        {"Apagar el equipo?", "Turn the PC off?"},
+        {"No: cualquier otro boton o Esc", "No: any other button or Esc"},
+        {"Apagando...", "Shutting down..."},
+        {"Espera unos segundos. No hace falta tocar nada.", "Wait a few seconds. You do not need to touch anything."},
         {"Buscando actualizaciones...", "Looking for updates..."},
         {"el sistema corre desde un USB o una ISO", "the system runs from a USB drive or an ISO"},
         {"instala Aegis en el disco o cambia el archivo del USB", "install Aegis on the disk or replace the file on the USB drive"},
@@ -464,7 +478,7 @@ inline const Pair* exact_table(size_t* n) {
         {"Gestor de Apps (Ocultar / WebApp)", "App Manager (Hide / WebApp)"},
         {"Idioma / Language", "Language / Idioma"},
         {"Modo Cursor Virtual", "Virtual Cursor Mode"},
-        {"Sensibilidad Giroscopio", "Gyro Sensitivity"},
+        {"Velocidad del cursor", "Cursor Speed"},
         {"Resolucion Pantalla", "Screen Resolution"},
         {"HDMI 720p DRM Streaming", "HDMI 720p DRM Streaming"},
         {"Teclado Virtual en Pantalla", "On-screen Keyboard"},
@@ -918,6 +932,9 @@ inline const Pair* exact_table(size_t* n) {
 
 inline const Pair* prefix_table(size_t* n) {
     static const Pair t[] = {
+        // 0.8.1: power key question
+        {"Si: ", "Yes: "},
+        {"Se apaga sola en ", "Turns off by itself in "},
         // wave 7 (item B)
         {"El control desde el celular queda sin PIN. Puedes activarlo otra vez en Sistema y Energia.", "Phone control is left without a PIN. You can turn it on again in System and Energy."},
         {"Aceptar otra vez para borrar los cambios de este nivel", "Accept again to erase the changes of this level"},
@@ -991,7 +1008,7 @@ inline const Pair* prefix_table(size_t* n) {
         {"Tema: ", "Theme: "},
         {"Escala UI: ", "UI size: "},
         {"Cursor virtual: ", "Virtual cursor: "},
-        {"Sensibilidad Giroscopio: ", "Gyro sensitivity: "},
+        {"Velocidad del cursor: ", "Cursor speed: "},
         {"Resolucion: ", "Resolution: "},
         {"Resolucion ", "Resolution "},
         {"Teclado virtual: ", "On-screen keyboard: "},
@@ -1060,6 +1077,8 @@ inline const Pair* prefix_table(size_t* n) {
 
 inline const Pair* suffix_table(size_t* n) {
     static const Pair t[] = {
+        // 0.8.1: power key question
+        {" o Enter", " or Enter"},
         // wave 7 (item B)
         {"El control desde el celular queda sin PIN. Puedes activarlo otra vez en Sistema y Energia.", "Phone control is left without a PIN. You can turn it on again in System and Energy."},
         {"Aceptar otra vez para borrar los cambios de este nivel", "Accept again to erase the changes of this level"},

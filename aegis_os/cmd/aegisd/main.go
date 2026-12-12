@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	Version = "0.8.0"
+	Version = "0.8.2"
 	Phase   = 7
 )
 
@@ -568,10 +568,9 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 				case "restart_ui":
 					runWithTimeout(5*time.Second, "pkill", "-x", "aegis-ui")
 				case "reboot":
-					runWithTimeout(10*time.Second, "sudo", "/sbin/reboot")
+					systemPowerAction("reboot")
 				case "poweroff":
-					w7BeforePoweroff() // leaves Wake-on-LAN armed
-					runWithTimeout(10*time.Second, "sudo", "/sbin/poweroff")
+					systemPowerAction("poweroff") // see shutdown.go
 				}
 			}(act)
 		}
@@ -591,6 +590,9 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 	case "install_start":
 		if instSvc == nil {
 			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: "installer_disabled"})
+		}
+		if installedSystem() {
+			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: "ya_instalado"})
 		}
 		copyArc := true
 		if req.CopyArcade != nil {
@@ -985,6 +987,8 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 	case "hw_bt_forget", "hw_wifi_saved", "hw_wifi_forget", "hw_net_info", "hw_net_test", "hw_audio_mute", "hw_audio_test",
 		"sys_about", "sys_storage", "sys_usb_eject", "sys_logs", "sys_reset_settings", "sys_time_get", "sys_time_set", "sys_time_sync":
 		return sysCommand(line, statePath, hwSvc, arcRepo, arcLauncher) // wave 7 C, sys_cmds.go
+	case "power_key", "power_key_ack", "power_key_cancel":
+		return powerKeyCommand(line) // 0.8.1, powerkey.go
 	case "power_caps", "power_set", "power_pending", "power_cancel":
 		return powerCommand(line, statePath) // wave 7, power_cmds.go
 	case "ui_pref_set":
@@ -1067,6 +1071,7 @@ func runServe(sockPath, statePath string) error {
 	// Pad settings (own mappings, swap A/B, player order) travel with the state backup.
 	arcLauncher.PadStorePath = filepath.Join(filepath.Dir(statePath), "pads.json")
 	migratePads(filepath.Join(arcLauncher.ConfigRoot, "aegis_pads.json"), arcLauncher.PadStorePath)
+	initPowerKey()                 // 0.8.1: power button
 	initW7(statePath, arcLauncher) // wave 7: game settings, remaps, energy (w7 files)
 	appLauncher := apps.NewLauncher(filepath.Dir(statePath))
 	powerArc, powerApp = arcLauncher, appLauncher

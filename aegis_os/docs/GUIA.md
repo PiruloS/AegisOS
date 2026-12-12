@@ -107,6 +107,30 @@ La barra de abajo de la pantalla siempre muestra los botones de tu mando.
 - Cambiar jugador 1 a 4, mapear un mando raro o intercambiar A/B: **Ajustes > Conectividad y Audio > Mandos y jugadores**.
 - Si el **botón guía** del mando no tiene efecto, usa Start. Dentro de un juego el botón guía no hace nada.
 
+### Teclado (desde 0.8.1)
+
+| Tecla | Qué hace |
+|---|---|
+| Windows (Super) | Volver a Inicio (cierra menús y ventanas de la TV) |
+| Esc o Retroceso | Atrás |
+| Enter o Espacio | Aceptar |
+| Flechas | Moverse |
+| Tab / Mayús+Tab | Siguiente / anterior |
+| Re Pág / Av Pág | Saltar 5 filas arriba / abajo |
+| Inicio / Fin | Primera / última fila (en Ajustes) |
+| F1 o M | Menú rápido |
+| S | Ajustes |
+| Subir / bajar volumen | Volumen del sistema (de 5 en 5) |
+| Silencio | Silenciar o activar el sonido |
+| Botón de encendido | Pregunta "¿Apagar el equipo?" |
+| Alt+F4 o Ctrl+Q | Cerrar la app o el juego abierto (pregunta antes) |
+| F2 | Mostrar u ocultar el teclado en pantalla al escribir |
+
+Mientras escribes, Espacio, Retroceso, Tab, Inicio, Fin y F1 van al texto.
+En la pregunta "¿Apagar el equipo?": Enter, A o clic izquierdo = Sí. Esc, B, otro botón o clic derecho = No.
+Pulsar otra vez el botón de encendido también apaga. Si nadie responde en 20 s, el equipo se apaga solo.
+Al apagar o reiniciar sale una pantalla fija "Apagando..." o "Reiniciando...". El equipo no está congelado.
+
 ## 6. Control con el celular (emparejar por QR)
 
 Necesitas Android 6 o más nuevo y estar en el mismo Wi-Fi que la TV.
