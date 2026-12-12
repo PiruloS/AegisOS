@@ -66,7 +66,7 @@ func newPowerEnv(statePath string) *powerEnv {
 		statePath: statePath,
 		pw:        hardware.NewPower(),
 		busy:      busyReasons,
-		poweroff:  func() { runWithTimeout(10*time.Second, "sudo", "/sbin/poweroff") },
+		poweroff:  func() { systemPowerAction("poweroff") },
 		now:       time.Now,
 	}
 }

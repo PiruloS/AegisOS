@@ -32,7 +32,7 @@ from . import e2e
 from .e2e import Ctx, parse_kv
 from .vmtest import Vm, http
 
-W7_GROUP = ("w7_prefs", "w7_power", "w7_sys", "w7_api_contract")
+W7_GROUP = ("w7_prefs", "w7_power", "w7_input", "w7_install_row", "w7_sys", "w7_api_contract")
 ALL_W7_CASES = W7_GROUP + ("w7_update_net",)
 
 HOST_FROM_GUEST = "10.0.2.2"  # el host visto desde la red de usuario de QEMU
@@ -599,6 +599,176 @@ def case_update_net(ctx):
     return ctx.record(case, title, "aprobado" if not bad else "fallo", "; ".join(bad) or "ok", time.time() - t0, info)
 
 
+# ---------------------------------------------------------------- 0.8.1: fila de instalar, teclado, cursor, botón Power
+
+def _ui_status(vm):
+    """Lee /tmp/aegis_ui_status.json de la TV (la TV lo reescribe cada ~1 s)."""
+    rc, out = vm.sh("cat /tmp/aegis_ui_status.json 2>/dev/null; echo", timeout=30)
+    m = re.search(r"\{.*\}", out, re.S)
+    if not m:
+        raise Blocked(f"la TV no escribio aegis_ui_status.json: {out[-200:]!r}")
+    return json.loads(m.group(0))
+
+
+def _ui_wait(vm, pred, timeout=15):
+    """Espera hasta que pred(estado de la TV) sea verdad. Devuelve el ultimo estado."""
+    t0, st = time.time(), {}
+    while time.time() - t0 < timeout:
+        st = _ui_status(vm)
+        if pred(st):
+            return st
+        time.sleep(1.5)
+    return st
+
+
+def _key(k):
+    qemu.monitor_cmd(f"sendkey {k}")
+    time.sleep(0.6)
+
+
+def _cpu_ui(vm, secs=10):
+    """CPU de aegis-ui en reposo, en % de un nucleo: tiempo de CPU (utime+stime de /proc/PID/stat) en `secs` s.
+    None si no se pudo leer. (top de busybox no deja leer una sola linea de forma fiable.)"""
+    script = (
+        "p=$(pidof aegis-ui | awk '{print $1}'); [ -n \"$p\" ] || { echo CPU_NONE; exit 0; }; "
+        "a=$(awk '{print $14+$15}' /proc/$p/stat); sleep %d; b=$(awk '{print $14+$15}' /proc/$p/stat); "
+        "echo CPU_TICKS=$((b-a)) HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)" % secs
+    )
+    rc, out = vm.sh(script, timeout=secs + 60)
+    m = re.search(r"CPU_TICKS=(-?\d+) HZ=(\d+)", out)
+    if not m:
+        return None
+    ticks, hz = int(m.group(1)), int(m.group(2)) or 100
+    return round(100.0 * ticks / hz / secs, 1)
+
+
+def case_install_row(ctx, vm, info):
+    """En vivo la TV muestra 'Instalar en Disco Interno'; en el disco instalado la oculta e install_start dice ya_instalado."""
+    bad = []
+    installed = bool(ctx.state.get("w7_installed_vm"))
+    info["installed_vm"] = installed
+    about = sock_cmd(vm, {"cmd": "sys_about"})
+    info["live_media"] = about.get("live_media")
+    if about.get("live_media") is installed:
+        bad.append(f"sys_about live_media={about.get('live_media')!r} en una VM {'instalada' if installed else 'en vivo'}")
+    st = _ui_wait(vm, lambda s: "install_row_hidden" in s and s.get("install_row_hidden") == installed, timeout=45)
+    info["install_row_hidden"] = st.get("install_row_hidden")
+    if "install_row_hidden" not in st:
+        raise Skip("la TV de esta ISO no informa install_row_hidden (TV vieja)")
+    if st.get("install_row_hidden") != installed:
+        bad.append(f"fila de instalar: oculta={st.get('install_row_hidden')!r}, se esperaba {installed!r}")
+    r = sock_cmd(vm, {"cmd": "install_start", "device": "/dev/aegis_no_existe"})
+    info["install_start_error"] = r.get("error")
+    if installed and r.get("error") != "ya_instalado":
+        bad.append(f"install_start en disco instalado: error {r.get('error')!r}, se esperaba 'ya_instalado'")
+    if not installed and r.get("error") == "ya_instalado":
+        bad.append("install_start en vivo respondio ya_instalado")
+    # Ajustes > Sistema: con la fila oculta, el foco nunca queda en la fila 0.
+    _key("s")
+    _ui_wait(vm, lambda s: s.get("modal") == 1, timeout=10)
+    for _ in range(4):
+        _key("down")  # categorias: 0 -> 4 (Sistema)
+    _key("right")
+    st = _ui_wait(vm, lambda s: s.get("modal") == 1, timeout=10)
+    _key("up")
+    _key("up")
+    st = _ui_wait(vm, lambda s: True, timeout=3)
+    time.sleep(1.5)
+    st = _ui_status(vm)
+    info["sistema_idx_tras_subir"] = st.get("settings_idx")
+    if installed and st.get("settings_idx") == 0:
+        bad.append("en disco instalado el foco llego a la fila oculta 0 de Sistema")
+    qemu.screendump(os.path.join(ctx.dir, f"w7_install_row_{'instalado' if installed else 'vivo'}.png"))
+    _key("esc")
+    _key("esc")
+    for _ in range(3):  # deja la TV en Inicio para el caso siguiente
+        if _ui_wait(vm, lambda s: s.get("modal") == 0, timeout=6).get("modal") == 0:
+            break
+        _key("esc")
+    return bad
+
+
+def case_input(ctx, vm, info):
+    """Teclado (Win, Esc, S, flechas), mouse (cursor visible) y botón Power (system_powerdown) con la TV."""
+    bad = []
+    info["cpu_ui_reposo_pct"] = _cpu_ui(vm)
+    st = _ui_status(vm)
+    if "cursor_visible" not in st:
+        raise Skip("la TV de esta ISO no informa cursor_visible (TV vieja)")
+    # S abre Ajustes, Windows vuelve a Inicio.
+    _key("s")
+    st = _ui_wait(vm, lambda s: s.get("modal") == 1, timeout=10)
+    if st.get("modal") != 1:
+        bad.append(f"tecla S: no se abrieron los Ajustes (modal={st.get('modal')!r})")
+    _key("meta_l")
+    st = _ui_wait(vm, lambda s: s.get("modal") == 0 and s.get("mode") == "streaming", timeout=10)
+    if st.get("modal") != 0 or st.get("mode") != "streaming":
+        bad.append(f"tecla Windows: no volvio a Inicio (modal={st.get('modal')!r}, mode={st.get('mode')!r})")
+    # Esc cierra Ajustes.
+    _key("s")
+    _ui_wait(vm, lambda s: s.get("modal") == 1, timeout=10)
+    _key("esc")
+    _key("esc")
+    st = _ui_wait(vm, lambda s: s.get("modal") == 0, timeout=10)
+    if st.get("modal") != 0:
+        bad.append(f"Esc no cerro los Ajustes (modal={st.get('modal')!r})")
+    # Mouse: mover muestra el cursor de la TV.
+    shot_a = os.path.join(ctx.dir, "w7_input_antes_mouse.png")
+    shot_b = os.path.join(ctx.dir, "w7_input_tras_mouse.png")
+    qemu.screendump(shot_a)
+    for _ in range(4):
+        qemu.monitor_cmd("mouse_move 40 30")
+        time.sleep(0.3)
+    st = _ui_wait(vm, lambda s: s.get("cursor_visible") is True, timeout=10)
+    qemu.screendump(shot_b)
+    info["cursor_tras_mover"] = st.get("cursor_visible")
+    if st.get("cursor_visible") is not True:
+        bad.append("el cursor no aparecio al mover el mouse")
+    # Botón Power: QEMU manda el botón ACPI. Si aegisd lo lee, la TV pregunta; Esc dice No.
+    pk = sock_cmd(vm, {"cmd": "power_key"})
+    devices = ((pk.get("power_key") or {}).get("devices"))
+    info["power_key_devices"] = devices
+    if not pk.get("ok"):
+        bad.append(f"power_key no dio ok: {json.dumps(pk)[:160]}")
+    elif devices:
+        qemu.monitor_cmd("system_powerdown")
+        trace = []  # lo que dice aegisd en los primeros segundos (asking, acked): muestra si la TV hizo ack a tiempo
+        for _ in range(4):
+            v = sock_cmd(vm, {"cmd": "power_key"}).get("power_key") or {}
+            trace.append((v.get("seq"), v.get("asking"), v.get("acked"), v.get("seconds_left")))
+        info["power_key_trace"] = trace
+        st = _ui_wait(vm, lambda s: s.get("power_ask") is True, timeout=12)
+        info["power_presses"] = 1
+        if st.get("power_ask") is not True:
+            # Con tcg el invitado puede perder el evento ACPI. Solo se pulsa otra vez si aegisd NO esta preguntando
+            # (una segunda pulsacion durante la pregunta apagaria el equipo).
+            again = sock_cmd(vm, {"cmd": "power_key"})
+            info["power_key_tras_1"] = again.get("power_key")
+            if not (again.get("power_key") or {}).get("asking"):
+                qemu.monitor_cmd("system_powerdown")
+                info["power_presses"] = 2
+                st = _ui_wait(vm, lambda s: s.get("power_ask") is True, timeout=12)
+        info["power_ask"] = st.get("power_ask")
+        qemu.screendump(os.path.join(ctx.dir, "w7_input_pregunta_apagar.png"))
+        if st.get("power_ask") is not True:
+            bad.append("el botón Power no mostro la pregunta en la TV")
+        else:
+            if st.get("cursor_visible") is not True:
+                bad.append("el cursor no se ve en la pregunta de apagar")
+            _key("esc")
+            st = _ui_wait(vm, lambda s: s.get("power_ask") is False, timeout=8)
+            if st.get("power_ask") is not False:
+                bad.append("Esc no cerro la pregunta de apagar")
+            time.sleep(6)  # sin ack pendiente: aegisd no debe apagar
+            alive = sock_cmd(vm, {"cmd": "power_key"})
+            if not alive.get("ok") or (alive.get("power_key") or {}).get("asking"):
+                bad.append(f"tras decir No, power_key sigue preguntando: {json.dumps(alive)[:160]}")
+    else:
+        info["power_key_nota"] = "aegisd no ve ningun boton de encendido en esta VM (devices=0): no se probo el boton"
+    info["cpu_ui_reposo_final_pct"] = _cpu_ui(vm)
+    return bad
+
+
 # ---------------------------------------------------------------- ejecutor
 
 _TITLES = {
@@ -606,8 +776,11 @@ _TITLES = {
     "w7_power": "Energia: capacidades, cuenta atras (iniciar y cancelar) y WOL segun la tarjeta",
     "w7_sys": "Sistema: acerca de, almacenamiento, hora, prueba de red y restablecer",
     "w7_api_contract": "/api/status compatible con la APK 1.1.0 y con power.*",
+    "w7_install_row": "0.8.1: fila Instalar en Disco Interno visible en vivo y oculta en disco instalado",
+    "w7_input": "0.8.1: teclado (S, Windows, Esc), cursor con el mouse, botón Power y CPU de la TV en reposo",
 }
-_FUNCS = {"w7_prefs": case_prefs, "w7_power": case_power, "w7_sys": case_sys, "w7_api_contract": case_api_contract}
+_FUNCS = {"w7_prefs": case_prefs, "w7_power": case_power, "w7_sys": case_sys, "w7_api_contract": case_api_contract,
+          "w7_install_row": case_install_row, "w7_input": case_input}
 
 
 def _run_one(ctx, vm, case):

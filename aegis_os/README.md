@@ -5,7 +5,7 @@ Sistema operativo ligero para HTPC, Mini-PCs, notebooks y consolas retro basado 
 Esta edición es **100% libre y apta para GitHub**: no incluye marcas registradas, logos de terceros, ROMs, archivos BIOS, claves API ni clientes de servicios propietarios.
 
 - **Para usarlo:** [Guía rápida](docs/GUIA.md)
-- **Qué cambió:** [CHANGELOG](CHANGELOG.md) (versión actual: 0.8.0)
+- **Qué cambió:** [CHANGELOG](CHANGELOG.md) (versión actual: 0.8.1)
 - **Dónde se probó:** [Equipos probados](docs/COMPATIBILIDAD.md)
 
 ## Novedades de la 0.8.0

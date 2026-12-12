@@ -3,6 +3,21 @@
 Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
 quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
 
+## 0.8.1
+
+- **Ajustes > Sistema:** la fila "Instalar en Disco Interno" ya no aparece cuando Aegis está instalado en el
+  disco. Solo se ve al correr desde el medio vivo (ISO, USB, Ventoy). Si la TV no recibe el dato (aegisd viejo),
+  la fila se ve como antes. El comando `install_start` responde `ya_instalado` en un sistema instalado.
+- **Teclado:** mapa completo (Windows = Inicio, Esc/Retroceso, Enter/Espacio, Tab, Re Pág/Av Pág, Inicio/Fin,
+  F1, volumen, silencio, encendido, Alt+F4 / Ctrl+Q). Lista en `docs/GUIA.md`.
+- **Botón de encendido:** la TV pregunta "¿Apagar el equipo?" (Sí / No con mando, teclado o mouse).
+- **Apagar y reiniciar:** pantalla fija "Apagando..." / "Reiniciando..." para que no parezca congelado.
+- **Cursor:** en modo auto se ve 30 s tras mover el mouse (antes 5 s). En modo oculto, un mouse real lo muestra.
+  En preguntas y al apagar siempre se ve.
+- **Rendimiento:** con dibujo por software se omiten el fondo por juego y la sombra de la barra de arriba.
+- **Textos de Ajustes:** "Energía" pasa a "Apagar el equipo sin uso", "Sensibilidad Giroscopio" a
+  "Velocidad del cursor", y "Guardar Configuración Persistente" muestra "Guardar ahora".
+
 ## 0.8.0 (primera versión pública)
 
 Primera versión publicada. Reúne el trabajo de las oleadas 1 a 7 (la numeración interna anterior,

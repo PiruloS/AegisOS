@@ -48,6 +48,17 @@ XORG_MODESETTING_CONF = (
     'EndSection\n'
 )
 
+# Touchpad: libinput trae el toque-para-clic apagado; sin el, el notebook parece no tener clic.
+XORG_TOUCHPAD_CONF = (
+    'Section "InputClass"\n'
+    '    Identifier "aegis touchpad"\n'
+    '    MatchIsTouchpad "on"\n'
+    '    MatchDriver "libinput"\n'
+    '    Option "Tapping" "on"\n'
+    '    Option "TappingDrag" "on"\n'
+    'EndSection\n'
+)
+
 AEGIS_BLACKLIST_CONF = (
     "# Evita cuelgues de modprobe (180s) en webcams USB UVC durante el arranque\n"
     "blacklist uvcvideo\n"
@@ -311,7 +322,17 @@ fi
 # Consumo: la CPU baja de frecuencia cuando no hay nada que hacer (schedutil, si no ondemand).
 # Con aegisperf en la linea de arranque se fuerza performance (equipos viejos que se ahogan en juegos pesados).
 GOV=""
-if grep -qw aegisperf /proc/cmdline; then
+# Enchufado (o sin bateria): performance. Con intel_pstate (Celeron/Core) el unico otro perfil es powersave, que da tirones en la TV.
+AC_ON=0
+HAS_BAT=0
+for ps in /sys/class/power_supply/*; do
+  [ -e "$ps/type" ] || continue
+  case "$(cat "$ps/type" 2>/dev/null)" in
+    Battery) HAS_BAT=1 ;;
+    Mains|USB*) [ "$(cat "$ps/online" 2>/dev/null)" = "1" ] && AC_ON=1 ;;
+  esac
+done
+if grep -qw aegisperf /proc/cmdline || [ "$AC_ON" = "1" ] || [ "$HAS_BAT" = "0" ]; then
   GOV=performance
 else
   for c in schedutil ondemand conservative; do
@@ -370,6 +391,9 @@ if [ -x /usr/local/bin/aegisd ] && [ -x /usr/local/bin/aegis-ui ]; then
   udevadm control --reload-rules 2>/dev/null || true
 
   modprobe -a i915 amdgpu radeon nouveau bochs virtio_gpu 2>/dev/null || true
+  # Touchpad y teclado de notebook: i2c-hid (touchpads I2C), hid-multitouch, psmouse (PS/2) y los controladores
+  # Intel LPSS/GPIO que los alimentan. Los que no existan en este kernel se ignoran.
+  modprobe -a i2c-designware-pci i2c-designware-platform intel-lpss-pci intel-lpss-acpi pinctrl-geminilake pinctrl-jasperlake pinctrl-icelake pinctrl-cannonlake pinctrl-sunrisepoint pinctrl-broxton pinctrl-tigerlake pinctrl-alderlake pinctrl-cherryview pinctrl-baytrail i2c-hid-acpi i2c-hid hid-generic hid-multitouch hid-rmi psmouse atkbd usbhid 2>/dev/null || true
   udevadm trigger --subsystem-match=drm --subsystem-match=input --subsystem-match=net --subsystem-match=sound --action=add 2>/dev/null || true
   udevadm settle --timeout=3 2>/dev/null || true
 
@@ -452,6 +476,14 @@ if [ -x /usr/local/bin/aegisd ] && [ -x /usr/local/bin/aegis-ui ]; then
 
   mark "Xorg: X_OK=$X_OK"
   if [ "$X_OK" -eq 1 ]; then
+    # Con aceleracion de verdad Xorg carga iris/i965/crocus/radeonsi. Si GL cae en swrast (llvmpipe) o X quedo en fbdev/vesa,
+    # el renderizador por software de SDL es mas rapido en un Celeron. Si el log no dice nada claro, se deja la eleccion de antes.
+    if grep -qiE 'AIGLX: Loaded and initialized (iris|i965|crocus|radeonsi|r600|r300|nouveau|vmwgfx)' /tmp/xorg.log 2>/dev/null; then
+      :
+    elif grep -qi 'AIGLX: Loaded and initialized swrast' /tmp/xorg.log 2>/dev/null || ! grep -qiE 'LoadModule: "(modesetting|intel|amdgpu|radeon|nouveau|vmware)"' /tmp/xorg.log 2>/dev/null; then
+      SDL_DRV="SDL_RENDER_DRIVER=software"
+    fi
+    echo "sdl=${SDL_DRV:-opengl}" >> /tmp/aegis_power.log
     DISPLAY=:0 xhost +SI:localuser:tc >/dev/null 2>&1 || DISPLAY=:0 xhost +local: >/dev/null 2>&1 || true
     if [ ! -e /dev/dri/card0 ]; then
       PRE_XR="/usr/local/bin/xrandr -s 1280x720 >/tmp/xrandr.log 2>&1 || true;"
@@ -519,7 +551,10 @@ BRAVE_POLICY_JSON = """{
 """
 
 SHUTDOWN_SH = """#!/bin/sh
-/usr/bin/filetool.sh -b >/tmp/aegis_shutdown_backup.log 2>&1 || true
+# 0.8.1: en el sistema vivo (Ventoy/USB) no hay donde guardar: no se llama a filetool (daba errores en pantalla).
+if ! grep -qw aegis_live /proc/cmdline 2>/dev/null && [ -x /usr/bin/filetool.sh ]; then
+  /usr/bin/filetool.sh -b >/tmp/aegis_shutdown_backup.log 2>&1 || true
+fi
 sync
 """
 
@@ -665,6 +700,7 @@ def build_overlay_initrd(base_initrd_gz, out_initrd_gz, early_modules_dir=None):
         ("etc/X11/xorg-vesa.conf", "file", XORG_VESA_CONF, 0o644),
         ("etc/X11/xorg-fbdev.conf", "file", XORG_FBDEV_CONF, 0o644),
         ("etc/X11/xorg-modesetting.conf", "file", XORG_MODESETTING_CONF, 0o644),
+        ("etc/X11/xorg.conf.d/90-aegis-touchpad.conf", "file", XORG_TOUCHPAD_CONF, 0o644),
         ("etc/modprobe.d/aegis-blacklist.conf", "file", AEGIS_BLACKLIST_CONF, 0o644),
         ("etc/brave/policies/managed/aegis_extensions.json", "file", BRAVE_POLICY_JSON, 0o644),
         ("opt/.filetool.lst", "file", FILETOOL_LST, 0o644),

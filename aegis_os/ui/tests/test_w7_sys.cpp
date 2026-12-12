@@ -205,7 +205,36 @@ static void test_time() {
     assert(!parse_time(R"({"ok":false,"error":"x"})").present);
 }
 
+static void test_install_row() {
+    // no answer (old aegisd, or nothing yet): the row stays visible
+    InstallRow r;
+    assert(!r.hidden());
+    r.take("");
+    r.take(R"({"ok":true,"version":"0.7"})");  // an old aegisd has no live_media
+    r.take(R"({"ok":false,"error":"unknown_command","live_media":false})");
+    assert(!r.known && !r.hidden());
+    // live media: visible
+    r.take(R"({"ok":true,"live_media":true})");
+    assert(r.known && !r.hidden());
+    // installed: hidden
+    r.take(R"({"ok":true,"live_media":false})");
+    assert(r.hidden());
+    // through the fake daemon
+    Fake f;
+    InstallRow q;
+    q.load(f.env);
+    assert(f.last() == R"({"cmd":"sys_about"})" && q.busy);
+    f.answer(R"({"ok":true,"live_media":false,"version":"0.8.1"})");
+    assert(!q.busy && q.hidden());
+    // row numbers of Sistema (11 rows): row 0 is skipped only when hidden, only in category 4
+    assert(settings_row_skipped(4, 0, true) && !settings_row_skipped(4, 0, false) && !settings_row_skipped(3, 0, true));
+    assert(settings_step_row(4, 1, 1, 11, true) == 2 && settings_step_row(4, 1, -1, 11, true) == 10);
+    assert(settings_step_row(4, 10, 1, 11, true) == 1 && settings_step_row(4, 10, 1, 11, false) == 0);
+    assert(settings_step_row(4, 1, -1, 11, false) == 0 && settings_step_row(3, 0, -1, 9, true) == 8);
+}
+
 int main() {
+    test_install_row();
     test_clock_12_24();
     test_net_page();
     test_sound_page();
