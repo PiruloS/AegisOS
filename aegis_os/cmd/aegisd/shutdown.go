@@ -82,9 +82,18 @@ func (p *sysPower) do(verb string) {
 			time.Sleep(p.grace) // init is stopping everything; if we are still here it hung
 		}
 	}
+	log.Printf("aegisd: %s now (live=%v)", verb, live)
 	if p.run(10*time.Second, "sudo", "-n", bin, "-f") != nil {
 		_ = p.run(10*time.Second, bin, "-f") // aegisd runs as root on some setups
 	}
+	// 0.8.2: still here (a forced poweroff should not return): ask the kernel directly (sysrq o = off, b = reboot).
+	time.Sleep(p.grace / 6)
+	letter := "o"
+	if verb == "reboot" {
+		letter = "b"
+	}
+	log.Printf("aegisd: %s did not stop the machine, using sysrq", verb)
+	_ = p.run(10*time.Second, "sudo", "-n", "sh", "-c", "echo 1 > /proc/sys/kernel/sysrq; echo "+letter+" > /proc/sysrq-trigger")
 }
 
 func systemPowerAction(verb string) { realSysPower().do(verb) }

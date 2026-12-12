@@ -20,6 +20,7 @@ static void test_question() {
     assert(p.showing && f.last() == R"({"cmd":"power_key_ack"})");  // ack at once
     f.answer(R"({"ok":true,"power_key":{"seq":1,"asking":true,"acked":true,"seconds_left":20,"devices":1}})");
     assert(p.showing && p.seconds_left == 20 && f.sent.size() == 3);  // same seq: no second ack
+    assert(p.devices == 1 && p.reads_button());  // 0.8.2: aegisd reads the button: the TV ignores SDLK_POWER
     // No
     p.no(f.env);
     assert(!p.showing && f.last() == R"({"cmd":"power_key_cancel"})");
@@ -45,7 +46,7 @@ static void test_old_daemon() {
     PowerKeyCtl p;
     p.watch(0, f.env);
     f.answer(R"({"ok":false,"error":"unknown command"})");
-    assert(!p.supported);
+    assert(!p.supported && !p.reads_button());  // old aegisd: the TV handles SDLK_POWER itself
     p.watch(5000, f.env);
     assert(f.sent.size() == 1);  // stops asking
     // no answer at all keeps asking

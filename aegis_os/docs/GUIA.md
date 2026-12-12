@@ -128,6 +128,7 @@ La barra de abajo de la pantalla siempre muestra los botones de tu mando.
 
 Mientras escribes, Espacio, Retroceso, Tab, Inicio, Fin y F1 van al texto.
 En la pregunta "¿Apagar el equipo?": Enter, A o clic izquierdo = Sí. Esc, B, otro botón o clic derecho = No.
+Pulsar otra vez el botón de encendido también apaga. Si nadie responde en 20 s, el equipo se apaga solo.
 Al apagar o reiniciar sale una pantalla fija "Apagando..." o "Reiniciando...". El equipo no está congelado.
 
 ## 6. Control con el celular (emparejar por QR)

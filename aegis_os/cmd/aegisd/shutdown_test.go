@@ -36,7 +36,7 @@ func TestShutdownLiveSkipsBackupAndForces(t *testing.T) {
 	if *b != 0 {
 		t.Fatal("live system must not run the backup")
 	}
-	if got := strings.Join(f.calls, "|"); got != "sync|sudo -n /sbin/poweroff -f" {
+	if got := strings.Join(f.calls, "|"); got != "sync|sudo -n /sbin/poweroff -f|sudo -n sh -c echo 1 > /proc/sys/kernel/sysrq; echo o > /proc/sysrq-trigger" {
 		t.Fatalf("calls = %s", got)
 	}
 }
@@ -47,7 +47,7 @@ func TestShutdownInstalledBacksUpThenNormalThenForce(t *testing.T) {
 	if *b != 1 {
 		t.Fatal("installed system must save settings")
 	}
-	if got := strings.Join(f.calls, "|"); got != "sync|sudo -n /sbin/reboot|sudo -n /sbin/reboot -f" {
+	if got := strings.Join(f.calls, "|"); got != "sync|sudo -n /sbin/reboot|sudo -n /sbin/reboot -f|sudo -n sh -c echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger" {
 		t.Fatalf("calls = %s", got)
 	}
 }
@@ -56,7 +56,7 @@ func TestShutdownFallsBackWhenSudoFails(t *testing.T) {
 	p, f, _ := newFake(true)
 	f.fail["sudo -n /sbin/poweroff -f"] = true
 	p.do("poweroff")
-	if last := f.calls[len(f.calls)-1]; last != "/sbin/poweroff -f" {
+	if last := f.calls[len(f.calls)-2]; last != "/sbin/poweroff -f" {
 		t.Fatalf("last = %s", last)
 	}
 }
@@ -128,8 +128,9 @@ func TestPowerKeyCancelAndTimeout(t *testing.T) {
 	k.press()
 	k.ack()
 	time.Sleep(150 * time.Millisecond)
-	if atomic.LoadInt32(off) != 0 || k.view().Asking {
-		t.Fatal("no answer: close, no power off")
+	// 0.8.2: the TV showed the question and nobody answered: the PC powers off (the button always works).
+	if atomic.LoadInt32(off) != 1 || k.view().Asking {
+		t.Fatal("no answer after the ack: must power off once")
 	}
 }
 
@@ -147,5 +148,40 @@ func TestPowerKeyCommandJSON(t *testing.T) {
 	out := string(powerKeyCommand(`{"cmd":"power_key"}`))
 	if !strings.Contains(out, `"power_key"`) || !strings.Contains(out, `"asking":false`) {
 		t.Fatal(out)
+	}
+}
+
+// 0.8.2: one physical press seen by three devices at once (ACPI button, keyboard, a second button) is one press:
+// the first press always asks, it never counts as "yes".
+func TestPowerKeyThreeDevicesOnePress(t *testing.T) {
+	k, off, _ := newKey()
+	done := make(chan struct{})
+	for i := 0; i < 3; i++ {
+		go func() { k.press(); done <- struct{}{} }()
+	}
+	for i := 0; i < 3; i++ {
+		<-done
+	}
+	v := k.view()
+	if v.Seq != 1 || !v.Asking || atomic.LoadInt32(off) != 0 {
+		t.Fatalf("three devices, one press: view=%+v off=%d", v, atomic.LoadInt32(off))
+	}
+	k.ack()
+	k.cancel() // the user said no
+	time.Sleep(150 * time.Millisecond)
+	if atomic.LoadInt32(off) != 0 {
+		t.Fatal("no must not power off")
+	}
+}
+
+// 0.8.2: with the ack, "yes" in the TV is power_action (not here); a second press still powers off at once.
+func TestPowerKeyAckedNoAnswerPowersOffOnce(t *testing.T) {
+	k, off, _ := newKey()
+	k.press()
+	k.ack()
+	k.ack() // a second ack does not start a second timer
+	time.Sleep(200 * time.Millisecond)
+	if atomic.LoadInt32(off) != 1 {
+		t.Fatalf("power off count = %d, want 1", atomic.LoadInt32(off))
 	}
 }

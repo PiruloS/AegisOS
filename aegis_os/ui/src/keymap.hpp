@@ -91,7 +91,10 @@ struct AskResult { bool yes = false, close = false; };
 
 inline AskResult ask_answer(Key k) {
     AskResult r;
-    r.close = (k != Key::NONE);                 // any key closes the question
+    // 0.8.2: the power key does not answer (aegisd sees the same press and treats a second one as "yes"); a
+    // volume key does not answer either. Any other key closes the question.
+    const bool ignored = k == Key::NONE || k == Key::POWER || k == Key::VOL_UP || k == Key::VOL_DOWN || k == Key::VOL_MUTE;
+    r.close = !ignored;
     r.yes = (k == Key::ACCEPT);
     return r;
 }

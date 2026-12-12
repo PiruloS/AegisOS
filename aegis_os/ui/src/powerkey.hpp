@@ -2,7 +2,7 @@
 // 0.8.1: the power key question and the fixed "Apagando..." screen.
 //   PowerKeyCtl  asks aegisd power_key every ~500 ms. When aegisd says asking for a new seq, the TV shows
 //                "Apagar el equipo?" and sends power_key_ack at once. Yes = power_action poweroff, No =
-//                power_key_cancel (contract: docs/handover/fix_apagado_081.md). An old aegisd answers an error:
+//                power_key_cancel (contract: docs/handover/fix_apagado_081.md; 0.8.2: no answer = aegisd powers off). An old aegisd answers an error:
 //                the TV then stops asking.
 //   ShutScreen   once the TV asks to turn off or restart, a fixed screen says so. It does not need the cursor.
 //                If the PC is still on after 90 s, the screen goes away and says it did not work.
@@ -18,6 +18,11 @@ public:
     int seconds_left = 0;
     bool supported = true;   // false after an error answer (old aegisd): no more asking
     long long seen_seq = 0;  // the last seq the TV showed
+    int devices = 0;         // power buttons aegisd reads (0.8.2: then the TV ignores SDLK_POWER, see reads_button)
+
+    // 0.8.2: aegisd reads the button itself. The same press also reaches the TV as SDLK_POWER through X: the TV must
+    // not handle it again (in 0.8.1 that second copy closed the question as "No" at once).
+    bool reads_button() const { return supported && devices > 0; }
 
     // Called every frame.
     void watch(long long now_ms, Env& e) {
@@ -50,6 +55,7 @@ public:
         const long long seq = detail::extract_int(p, "seq", 0);
         const bool asking = detail::extract_bool(p, "asking", false);
         seconds_left = int(detail::extract_int(p, "seconds_left", 0));
+        devices = int(detail::extract_int(p, "devices", 0));
         if (asking && seq != seen_seq) {
             seen_seq = seq;
             showing = true;

@@ -3240,8 +3240,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         // One pad button, from a game controller (SDL button numbers, same on every brand) or a raw joystick.
         // 0.8.1: the question box ("Apagar el equipo?" from the power key, or "Cerrar ...?" from Alt+F4 / Ctrl+Q).
         auto ask_open = [&]() { return key_ask != aegis::keymap::Ask::NONE || power_key.showing; };
-        auto answer_ask = [&](bool yes) {
+        auto answer_ask = [&](bool yes, const char* by) {
             dirty = true;
+            std::fprintf(stderr, "aegis-ui: question answered %s by %s\n", yes ? "yes" : "no", by);  // 0.8.2
+            std::fflush(stderr);
             const bool power_q = power_key.showing || key_ask == aegis::keymap::Ask::POWER;
             if (power_q) {
                 if (yes) {
@@ -3261,7 +3263,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             dirty = true;
             if (!pad_in_use || active_family != fam) { pad_in_use = true; active_family = fam; }
             if (ask_open()) {  // Accept = yes, any other button = no
-                if (!is_dpad) answer_ask(b == st.pad_accept);
+                if (!is_dpad) answer_ask(b == st.pad_accept, "pad");
                 return;
             }
             if (modal == ModalKind::PAD_WIZARD) {
@@ -3361,7 +3363,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 last_cursor_ts = std::chrono::steady_clock::now();
                 dirty = true;
                 if (ask_open()) {  // a click answers the question: left = yes, right = no
-                    answer_ask(ev.button.button == SDL_BUTTON_LEFT);
+                    answer_ask(ev.button.button == SDL_BUTTON_LEFT, "mouse");
                 } else if (ev.button.button == SDL_BUTTON_RIGHT) {
                     handle_nav("back");
                 } else if (ev.button.button == SDL_BUTTON_LEFT) {
@@ -3404,8 +3406,14 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                                                        ((km_mods & KMOD_ALT) ? km::MOD_ALT : 0), typing_active);
                 bool km_done = true;
                 if (ask_open()) {
-                    const km::AskResult ar = km::ask_answer(kk == km::Key::NONE ? km::Key::BACK : kk);
-                    if (ar.close) answer_ask(ar.yes);
+                    // 0.8.2: a key the map does not know (NONE) does not answer. The power button also reaches X
+                    // as a key that SDL may not name (no SDLK_POWER): in 0.8.1 that closed the question as "No".
+                    const bool power_scan = ev.key.keysym.scancode == SDL_SCANCODE_POWER;
+                    std::fprintf(stderr, "aegis-ui: key %d (scancode %d) while asking\n", int(k), int(ev.key.keysym.scancode));
+                    const km::AskResult ar = km::ask_answer(power_scan ? km::Key::POWER : kk);
+                    if (ar.close) answer_ask(ar.yes, "key");
+                } else if ((kk == km::Key::POWER || ev.key.keysym.scancode == SDL_SCANCODE_POWER) && power_key.reads_button()) {
+                    // 0.8.2: aegisd reads this same press and the question comes from it (power_key)
                 } else if (kk == km::Key::START) {
                     dirty = true;
                     modal = ModalKind::NONE;
@@ -5192,7 +5200,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             aegis::blit_text(ren, f_small, "Si: " + yes_k + " o Enter", pal.arcade, qr.x + px(28), qr.y + px(96));
             aegis::blit_text(ren, f_small, "No: cualquier otro boton o Esc", aegis::MUTED, qr.x + px(28), qr.y + px(132));
             if (power_key.showing && power_key.seconds_left > 0)
-                aegis::blit_text(ren, f_tiny, "Se cierra sola en " + std::to_string(power_key.seconds_left) + " s", aegis::MUTED, qr.x + qw - px(220), qr.y + px(30));
+                aegis::blit_text(ren, f_tiny, "Se apaga sola en " + std::to_string(power_key.seconds_left) + " s", aegis::MUTED, qr.x + qw - px(220), qr.y + px(30));
         }
 
         // 0.8.1: fixed "Apagando..." / "Reiniciando..." screen: it does not need the cursor, so it never looks frozen.

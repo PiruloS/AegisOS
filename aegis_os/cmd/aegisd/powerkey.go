@@ -17,7 +17,7 @@ package main
 //     - yes in the TV: the TV sends {"cmd":"power_action","action":"poweroff"} (no change),
 //     - the button pressed again: aegisd powers off by itself,
 //     - no in the TV: power_key_cancel,
-//     - 20 s without answer: the question closes (asking=false) and nothing happens.
+//     - 20 s without answer: aegisd powers off by itself (0.8.2: the button must always turn the PC off).
 //  4. Presses closer than 1 s are one press.
 // devices = how many power-key devices aegisd reads (0 = the button cannot be seen: do not offer anything).
 
@@ -80,10 +80,12 @@ func (k *powerKeyState) press() {
 		// second press while asking: yes
 		k.asking, k.gen = false, k.gen+1
 		k.mu.Unlock()
+		log.Printf("aegisd: power button: pressed again while asking, powering off")
 		k.poweroff()
 		return
 	}
 	k.seq++
+	log.Printf("aegisd: power button: press %d, asking the TV", k.seq)
 	k.asking, k.acked = true, false
 	k.gen++
 	gen := k.gen
@@ -102,9 +104,9 @@ func (k *powerKeyState) expire(gen int) {
 	acked := k.acked
 	k.asking, k.gen = false, k.gen+1
 	k.mu.Unlock()
-	if !acked {
-		k.poweroff()
-	}
+	// 0.8.2: no answer always powers off. Without ack (old TV, game on screen) after 4 s; with ack after 20 s.
+	log.Printf("aegisd: power button: no answer (acked=%v), powering off", acked)
+	k.poweroff()
 }
 
 func (k *powerKeyState) ack() {
@@ -114,6 +116,7 @@ func (k *powerKeyState) ack() {
 		return
 	}
 	k.acked = true
+	log.Printf("aegisd: power button: the TV shows the question")
 	k.gen++
 	gen := k.gen
 	k.deadline = k.now().Add(k.askWait)
@@ -123,8 +126,12 @@ func (k *powerKeyState) ack() {
 
 func (k *powerKeyState) cancel() {
 	k.mu.Lock()
+	was := k.asking
 	k.asking, k.acked, k.gen = false, false, k.gen+1
 	k.mu.Unlock()
+	if was {
+		log.Printf("aegisd: power button: the user said no")
+	}
 }
 
 // PowerKeyView is the "power_key" object of the answer.

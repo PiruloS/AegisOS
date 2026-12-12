@@ -3,6 +3,13 @@
 Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
 quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
 
+## 0.8.2
+
+- **Tecla de encendido:** una pulsación siempre pregunta "¿Apagar el equipo?". En 0.8.1 la TV recibía la misma
+  pulsación dos veces (de aegisd y del teclado de X) y la segunda cerraba la pregunta como "No".
+- Si nadie responde, el equipo se apaga solo: a los 4 s si la TV no muestra la pregunta, a los 20 s si la muestra.
+- "Sí" apaga; "No" cancela. Si el apagado normal no detiene el equipo, aegisd usa el apagado directo del kernel.
+
 ## 0.8.1
 
 - **Ajustes > Sistema:** la fila "Instalar en Disco Interno" ya no aparece cuando Aegis está instalado en el

@@ -934,7 +934,7 @@ inline const Pair* prefix_table(size_t* n) {
     static const Pair t[] = {
         // 0.8.1: power key question
         {"Si: ", "Yes: "},
-        {"Se cierra sola en ", "Closes by itself in "},
+        {"Se apaga sola en ", "Turns off by itself in "},
         // wave 7 (item B)
         {"El control desde el celular queda sin PIN. Puedes activarlo otra vez en Sistema y Energia.", "Phone control is left without a PIN. You can turn it on again in System and Energy."},
         {"Aceptar otra vez para borrar los cambios de este nivel", "Accept again to erase the changes of this level"},

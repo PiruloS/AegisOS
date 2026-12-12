@@ -856,6 +856,160 @@ def _reset_boot_check(ctx, vm):
     return ctx.record(case, title, "aprobado" if not bad else "fallo", "; ".join(bad) or "ok", time.time() - t0, info)
 
 
+# ---------------------------------------------------------------- 0.8.2: la tecla Power apaga de verdad
+
+PWR_CASES = ("w7_pwr_live", "w7_pwr_installed")
+PWR_DIAG = ("grep -iE 'power|poweroff|sudo|button' /tmp/aegisd.log 2>/dev/null | tail -n 25; "
+            "ls -l /sbin/poweroff /bin/busybox 2>&1 | head -n 3; sudo -n true && echo SUDO_OK || echo SUDO_NO")
+
+
+def _pwr_trace(vm, secs=4):
+    """Desde DENTRO de la VM, pide power_key cada 0,3 s durante `secs` s. Lista de (seq, asking, acked)."""
+    n = int(secs / 0.3)
+    rc, out = vm.sh(f"i=0; while [ $i -lt {n} ]; do /usr/local/bin/aegis-ui --socket /tmp/aegisd.sock --send "
+                    "'{\"cmd\":\"power_key\"}'; echo; sleep 0.3; i=$((i+1)); done", timeout=secs + 60)
+    tr = []
+    for ln in out.splitlines():
+        ln = ln.strip()
+        if ln.startswith("{"):
+            try:
+                v = json.loads(ln).get("power_key") or {}
+            except ValueError:
+                continue
+            tr.append((v.get("seq"), v.get("asking"), v.get("acked")))
+    return tr
+
+
+def _wait_qemu_end(timeout):
+    """True si el proceso de QEMU termina (la VM se apago) antes de `timeout` s."""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if not qemu.vm_alive():
+            return True
+        time.sleep(1)
+    return False
+
+
+def _pwr_boot(ctx, label, disk):
+    kw = {"uefi_disk": disk} if disk else {"uefi_disk": ctx.iso, "snapshot_boot": True}
+    vm = Vm(ctx.log, ctx.out_dir, **kw)
+    vm.__enter__()
+    boot = vm.wait_boot(os.path.join(ctx.dir, label))
+    if boot["http_s"] is None:
+        vm.stop()
+        raise RuntimeError("aegisd no respondio HTTP 200")
+    vm.wait_serial(timeout=180)
+    _ui_wait(vm, lambda s: s.get("daemon_connected") is True and "power_ask" in s, timeout=60)
+    return vm
+
+
+def _pwr_press_and_see(vm, info, key, bad):
+    """Una pulsacion: la TV debe preguntar y aegisd debe ver el ack (no se pulsa dos veces)."""
+    qemu.monitor_cmd("system_powerdown")
+    tr = _pwr_trace(vm, 4)
+    info[key + "_trace"] = tr[:14]
+    st = _ui_wait(vm, lambda s: s.get("power_ask") is True, timeout=10)
+    info[key + "_tv_pregunta"] = st.get("power_ask")
+    if st.get("power_ask") is not True:
+        bad.append(f"{key}: una pulsacion no mostro la pregunta en la TV")
+        try:
+            info[key + "_diag"] = vm.sh(PWR_DIAG + "; tail -n 15 /tmp/aegis_ui.log", timeout=60)[1][-2500:]
+        except Exception as exc:  # noqa: BLE001
+            info[key + "_diag"] = repr(exc)
+        return False
+    if not any(a and k for _, a, k in tr) and not ((sock_cmd(vm, {"cmd": "power_key"}).get("power_key") or {}).get("acked")):
+        bad.append(f"{key}: aegisd no recibio el ack de la TV")
+    return True
+
+
+def case_power_key(ctx, case):
+    """Tecla Power en una VM (vivo o disco instalado): No cancela, Si apaga, y sin respuesta se apaga sola."""
+    t0, bad, info = time.time(), [], {"accel": qemu.detect_accel()}
+    installed = case == "w7_pwr_installed"
+    src = ctx.state.get("installed_uefi") if installed else None
+    if installed and not (src and os.path.isfile(src)):
+        return ctx.record(case, _TITLES[case], "omitido", "no hay disco instalado (corre antes el caso a)", 0, info)
+    disks = []
+    try:
+        # VM 1: "No" (sigue encendida) y despues "Si" (se apaga).
+        disk = None
+        if installed:
+            disk = ctx.path(f"{case}_1.img")
+            shutil.copyfile(src, disk)
+            disks.append(disk)
+        vm = _pwr_boot(ctx, f"{case}_1", disk)
+        try:
+            pk = sock_cmd(vm, {"cmd": "power_key"}).get("power_key") or {}
+            info["devices"] = pk.get("devices")
+            if not pk.get("devices"):
+                bad.append("aegisd no ve ningun boton de encendido (devices=0)")
+            if _pwr_press_and_see(vm, info, "no", bad):
+                qemu.screendump(os.path.join(ctx.dir, f"{case}_pregunta.png"))
+                _key("esc")
+                st = _ui_wait(vm, lambda s: s.get("power_ask") is False, timeout=10)
+                if st.get("power_ask") is not False:
+                    bad.append("No (Esc): la pregunta no se cerro")
+                time.sleep(25)  # mas que la espera del ack (4 s) y de la pregunta (20 s)
+                if not qemu.vm_alive():
+                    bad.append("No (Esc): la VM se apago igual")
+                else:
+                    v = sock_cmd(vm, {"cmd": "power_key"}).get("power_key") or {}
+                    info["no_despues"] = v
+                    if v.get("asking"):
+                        bad.append("No (Esc): aegisd sigue preguntando")
+            if qemu.vm_alive():
+                time.sleep(2)
+                if _pwr_press_and_see(vm, info, "si", bad):
+                    qemu.monitor_cmd("sendkey ret")
+                    off = _wait_qemu_end(120 if installed else 60)
+                    info["si_apago"] = off
+                    if not off:
+                        bad.append("Si (Enter): la VM no se apago")
+                        try:
+                            info["diag_si"] = vm.sh(PWR_DIAG, timeout=60)[1][-1500:]
+                        except Exception as exc:  # noqa: BLE001
+                            info["diag_si"] = repr(exc)
+        finally:
+            vm.stop()
+        # VM 2: sin respuesta, se apaga sola.
+        disk = None
+        if installed:
+            disk = ctx.path(f"{case}_2.img")
+            shutil.copyfile(src, disk)
+            disks.append(disk)
+        vm = _pwr_boot(ctx, f"{case}_2", disk)
+        try:
+            if _pwr_press_and_see(vm, info, "sola", bad):
+                off = _wait_qemu_end(20 + (120 if installed else 60))
+                info["sola_apago"] = off
+                if not off:
+                    bad.append("sin respuesta: la VM no se apago sola")
+                    try:
+                        info["diag_sola"] = vm.sh(PWR_DIAG, timeout=60)[1][-1500:]
+                    except Exception as exc:  # noqa: BLE001
+                        info["diag_sola"] = repr(exc)
+        finally:
+            vm.stop()
+    except Blocked as exc:
+        return ctx.record(case, _TITLES[case], "bloqueado", str(exc), time.time() - t0, info)
+    except MemoryError as exc:
+        return ctx.record(case, _TITLES[case], "bloqueado", str(exc), time.time() - t0, info)
+    except Exception as exc:  # noqa: BLE001
+        bad.append(f"excepcion: {exc!r}")
+    finally:
+        for d in disks:
+            try:
+                os.remove(d)
+            except OSError:
+                pass
+    return ctx.record(case, _TITLES[case], "aprobado" if not bad else "fallo", "; ".join(bad) or "ok", time.time() - t0, info)
+
+
+_TITLES["w7_pwr_live"] = "0.8.2: tecla Power en vivo: 1 pulsacion pregunta, No cancela, Si apaga, sin respuesta apaga"
+_TITLES["w7_pwr_installed"] = "0.8.2: tecla Power en disco instalado: 1 pulsacion pregunta, No cancela, Si apaga, sin respuesta apaga"
+ALL_W7_CASES = ALL_W7_CASES + PWR_CASES
+
+
 def run_cases(out_dir, iso, cases, log, harden=lambda s: s):
     """Igual que e2e.run_cases, para los casos w7_*. Devuelve la lista de resultados."""
     wanted = list(cases)
@@ -870,4 +1024,8 @@ def run_cases(out_dir, iso, cases, log, harden=lambda s: s):
     if "w7_update_net" in wanted:
         log("##### caso w7_update_net")
         case_update_net(ctx)
+    for c in PWR_CASES:
+        if c in wanted:
+            log(f"##### caso {c}")
+            case_power_key(ctx, c)
     return ctx.results

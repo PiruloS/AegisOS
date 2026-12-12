@@ -35,6 +35,9 @@ int main() {
     assert(ask_answer(Key::ACCEPT).yes && ask_answer(Key::ACCEPT).close);
     assert(!ask_answer(Key::BACK).yes && ask_answer(Key::BACK).close);
     assert(!ask_answer(Key::NONE).close);
+    // 0.8.2: the power key and the volume keys do not answer the question (the same press reaches aegisd)
+    assert(!ask_answer(Key::POWER).close && !ask_answer(Key::POWER).yes);
+    assert(!ask_answer(Key::VOL_UP).close && !ask_answer(Key::VOL_MUTE).close);
     int n = 0;
     assert(help_lines(&n) != nullptr && n == 4);
     // virtual cursor
