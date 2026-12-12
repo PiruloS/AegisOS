@@ -40,6 +40,7 @@ XORG_MODESETTING_CONF = (
     'Section "Device"\n'
     '    Identifier "Card0"\n'
     '    Driver "modesetting"\n'
+    '    Option "AccelMethod" "glamor"\n'
     'EndSection\n'
     'Section "Screen"\n'
     '    Identifier "Screen0"\n'
@@ -47,6 +48,8 @@ XORG_MODESETTING_CONF = (
     '    DefaultDepth 24\n'
     'EndSection\n'
 )
+
+XORG_AMDGPU_CONF = XORG_MODESETTING_CONF.replace("modesetting", "amdgpu")
 
 # Touchpad: libinput trae el toque-para-clic apagado; sin el, el notebook parece no tener clic.
 XORG_TOUCHPAD_CONF = (
@@ -348,6 +351,13 @@ if [ -n "$GOV" ]; then
   done
 fi
 echo "governor=${GOV:-none}" > /tmp/aegis_power.log
+# intel_pstate y amd-pstate (modo activo) solo ofrecen performance/powersave y guian la frecuencia con EPP: enchufado, EPP en performance.
+if [ "$GOV" = "performance" ]; then
+  for e in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+    [ -w "$e" ] && echo performance > "$e" 2>/dev/null || true
+  done
+fi
+echo "cpufreq_driver=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver 2>/dev/null || echo none) epp=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null || echo none)" >> /tmp/aegis_power.log
 
 # Memoria comprimida (zram): en equipos con poca RAM evita que el sistema se congele al llenarse.
 if ! grep -q zram /proc/swaps 2>/dev/null; then
@@ -390,7 +400,15 @@ if [ -x /usr/local/bin/aegisd ] && [ -x /usr/local/bin/aegis-ui ]; then
   done
   udevadm control --reload-rules 2>/dev/null || true
 
-  modprobe -a i915 amdgpu radeon nouveau bochs virtio_gpu 2>/dev/null || true
+  # GPU: se lee el fabricante PCI (Intel 8086, AMD 1002, NVIDIA 10de) y se carga solo su modulo. Si aegisd no responde,
+  # se cargan todos como antes. Todo queda en /tmp/aegis_gpu.log.
+  GPU_VENDOR=""; GPU_MODULES=""; GPU_XDRV=""; GPU_BOUND=""
+  GPU_ENV=$(/usr/local/bin/aegisd gpu-detect 2>/dev/null) && eval "$GPU_ENV" || true
+  [ -n "$GPU_MODULES" ] || GPU_MODULES="i915 amdgpu radeon nouveau bochs virtio_gpu"
+  for m in $GPU_MODULES; do modprobe "$m" 2>/dev/null || true; done
+  # Un modulo que falla (falta firmware, GPU muy nueva) no deja la pantalla negra: sigue modesetting/fbdev/vesa.
+  GPU_ENV=$(/usr/local/bin/aegisd gpu-detect 2>/dev/null) && eval "$GPU_ENV" || true
+  echo "vendor=${GPU_VENDOR:-?} pci=$GPU_PCI modulos=$GPU_MODULES enlazado=${GPU_BOUND:-ninguno} xorg=${GPU_XDRV:-auto}" > /tmp/aegis_gpu.log
   # Touchpad y teclado de notebook: i2c-hid (touchpads I2C), hid-multitouch, psmouse (PS/2) y los controladores
   # Intel LPSS/GPIO que los alimentan. Los que no existan en este kernel se ignoran.
   modprobe -a i2c-designware-pci i2c-designware-platform intel-lpss-pci intel-lpss-acpi pinctrl-geminilake pinctrl-jasperlake pinctrl-icelake pinctrl-cannonlake pinctrl-sunrisepoint pinctrl-broxton pinctrl-tigerlake pinctrl-alderlake pinctrl-cherryview pinctrl-baytrail i2c-hid-acpi i2c-hid hid-generic hid-multitouch hid-rmi psmouse atkbd usbhid 2>/dev/null || true
@@ -463,7 +481,13 @@ if [ -x /usr/local/bin/aegisd ] && [ -x /usr/local/bin/aegis-ui ]; then
   fi
   if [ "$X_OK" -eq 0 ]; then
     if [ -e /dev/dri/card0 ]; then
-      try_start_xorg && X_OK=1 || true
+      # Primero el driver que eligio la deteccion (amdgpu solo si el modulo amdgpu esta enlazado). Intel y NVIDIA usan
+      # modesetting. Si aegisd no dio respuesta, se deja a Xorg elegir solo, como antes.
+      if [ "$GPU_XDRV" = "amdgpu" ]; then
+        try_start_xorg -config /etc/X11/xorg-amdgpu.conf && X_OK=1 || true
+      elif [ -z "$GPU_XDRV" ]; then
+        try_start_xorg && X_OK=1 || true
+      fi
       [ "$X_OK" -eq 0 ] && try_start_xorg -config /etc/X11/xorg-modesetting.conf && X_OK=1 || true
     fi
     if [ "$X_OK" -eq 0 ] && [ -e /dev/fb0 ]; then
@@ -478,12 +502,19 @@ if [ -x /usr/local/bin/aegisd ] && [ -x /usr/local/bin/aegis-ui ]; then
   if [ "$X_OK" -eq 1 ]; then
     # Con aceleracion de verdad Xorg carga iris/i965/crocus/radeonsi. Si GL cae en swrast (llvmpipe) o X quedo en fbdev/vesa,
     # el renderizador por software de SDL es mas rapido en un Celeron. Si el log no dice nada claro, se deja la eleccion de antes.
-    if grep -qiE 'AIGLX: Loaded and initialized (iris|i965|crocus|radeonsi|r600|r300|nouveau|vmwgfx)' /tmp/xorg.log 2>/dev/null; then
-      :
-    elif grep -qi 'AIGLX: Loaded and initialized swrast' /tmp/xorg.log 2>/dev/null || ! grep -qiE 'LoadModule: "(modesetting|intel|amdgpu|radeon|nouveau|vmware)"' /tmp/xorg.log 2>/dev/null; then
+    # 0.8.3: el registro de verdad de Xorg es /var/log/Xorg.0.log (/tmp/xorg.log solo guarda lo que Xorg imprime en pantalla).
+    # Antes se leia /tmp/xorg.log, nunca habia lineas LoadModule/AIGLX y SDL caia SIEMPRE en software, tambien con GPU buena.
+    XLOG=/var/log/Xorg.0.log
+    [ -s "$XLOG" ] || XLOG=/tmp/xorg.log
+    if grep -qw aegissoft /proc/cmdline 2>/dev/null; then
+      SDL_DRV="SDL_RENDER_DRIVER=software"
+    elif grep -qiE 'AIGLX: Loaded and initialized (iris|i965|crocus|radeonsi|r600|r300|nouveau|vmwgfx)' "$XLOG" 2>/dev/null; then
+      SDL_DRV=""  # GPU de verdad (Mesa cargo su driver): SDL usa OpenGL
+    elif grep -qi 'AIGLX: Loaded and initialized swrast' "$XLOG" 2>/dev/null || ! grep -qiE 'LoadModule: "(modesetting|intel|amdgpu|radeon|nouveau|vmware)"' "$XLOG" 2>/dev/null; then
       SDL_DRV="SDL_RENDER_DRIVER=software"
     fi
     echo "sdl=${SDL_DRV:-opengl}" >> /tmp/aegis_power.log
+    { echo "sdl=${SDL_DRV:-opengl}"; grep -iE 'glamor|AIGLX|LoadModule: "(modesetting|intel|amdgpu|radeon|nouveau|fbdev|vesa)"|modeset\(0\)|EE' "$XLOG" 2>/dev/null | head -n 24; } >> /tmp/aegis_gpu.log 2>/dev/null || true
     DISPLAY=:0 xhost +SI:localuser:tc >/dev/null 2>&1 || DISPLAY=:0 xhost +local: >/dev/null 2>&1 || true
     if [ ! -e /dev/dri/card0 ]; then
       PRE_XR="/usr/local/bin/xrandr -s 1280x720 >/tmp/xrandr.log 2>&1 || true;"
@@ -699,6 +730,7 @@ def build_overlay_initrd(base_initrd_gz, out_initrd_gz, early_modules_dir=None):
         ("lib64", "symlink", "lib", 0o777),
         ("etc/X11/xorg-vesa.conf", "file", XORG_VESA_CONF, 0o644),
         ("etc/X11/xorg-fbdev.conf", "file", XORG_FBDEV_CONF, 0o644),
+        ("etc/X11/xorg-amdgpu.conf", "file", XORG_AMDGPU_CONF, 0o644),
         ("etc/X11/xorg-modesetting.conf", "file", XORG_MODESETTING_CONF, 0o644),
         ("etc/X11/xorg.conf.d/90-aegis-touchpad.conf", "file", XORG_TOUCHPAD_CONF, 0o644),
         ("etc/modprobe.d/aegis-blacklist.conf", "file", AEGIS_BLACKLIST_CONF, 0o644),

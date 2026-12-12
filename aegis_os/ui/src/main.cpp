@@ -5,6 +5,7 @@
 #include "keymap.hpp"
 #include "powerkey.hpp"
 #include "updatescreens.hpp"
+#include "driverslogic.hpp"
 #include "design.hpp"
 #include "padscreens.hpp"
 #include "status.hpp"
@@ -911,7 +912,9 @@ int main(int argc, char** argv) {
     // 0.8.1 (fix_rendimiento_081.md 3.1): say which renderer runs; with the software one, skip the costly effects
     // (the per-game full-screen backdrop and the top bar fade).
     const bool soft_render = rinfo.name && std::strcmp(rinfo.name, "software") == 0;
-    std::fprintf(stderr, "aegis-ui renderer=%s light_fx=%d\n", rinfo.name ? rinfo.name : "?", soft_render ? 1 : 0);
+    std::fprintf(stderr, "aegis-ui renderer=%s light_fx=%d vsync=%d accelerated=%d max_tex=%dx%d driver_env=%s\n", rinfo.name ? rinfo.name : "?",
+                 soft_render ? 1 : 0, (rinfo.flags & SDL_RENDERER_PRESENTVSYNC) ? 1 : 0, (rinfo.flags & SDL_RENDERER_ACCELERATED) ? 1 : 0,
+                 rinfo.max_texture_width, rinfo.max_texture_height, std::getenv("SDL_RENDER_DRIVER") ? std::getenv("SDL_RENDER_DRIVER") : "(auto)");
     std::fflush(stderr);
 
     aegis::DaemonStatus st = fetch_status(sock_path);
@@ -1150,6 +1153,7 @@ int main(int argc, char** argv) {
     aegis::backupui::Ctl backup_ui;    // BACKUP modal (backuplogic.hpp): backup, restore, safe mode
 aegis::updateui::Ctl update_ui;    // UPDATE modal (updatelogic.hpp): update the system, go back
 long long update_last_tick = -1;
+long long adv_last_tick = -1;
 bool update_dismissed = false;     // the "update failed" notice was closed: do not open it again by itself
     // Wave 7: the list screens (one object each for the whole run: a late answer of the daemon never meets a deleted page).
     aegis::advui::GamePrefsPage adv_game;  // settings of a game, a console or all games
@@ -1158,6 +1162,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     aegis::advui::NetPage adv_net;         // network, saved networks, Bluetooth forget
     aegis::advui::SoundPage adv_sound;     // mute and test
     aegis::advui::SystemPage adv_sys;      // about, storage, logs, reset
+    aegis::advui::DriversPage adv_drivers; // 0.8.3: Sistema > Drivers (detect, install over the internet)
     aegis::advui::Page* adv_page = nullptr;
     ModalKind adv_return = ModalKind::SETTINGS;  // where Back goes (the game card when the page came from it)
     aegis::advui::Countdown power_cd;      // "the PC turns off in 60 s"
@@ -1359,7 +1364,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     static constexpr int kSettingsCatCount = 7;
     // Wave 7 rows: Pantalla +1 (margin of the TV), Conectividad +2 (network, sound), Arcade +2 (settings and buttons of
     // all games), Sistema +2 (energy, information), and the new category 6 "Hora e idioma".
-    static const int kSettingsRowsPerCat[kSettingsCatCount] = {9, 10, 7, 9, 11, 3, 4};
+    static const int kSettingsRowsPerCat[kSettingsCatCount] = {9, 10, 7, 9, 12, 3, 4};  // 0.8.3: Sistema +1 (Drivers)
 
     auto browse_explorer_path = [&](const std::string& p) {
         // A mount can take seconds: ask in the background, show the answer when it arrives (A2).
@@ -1995,6 +2000,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             } else if (row == 10) {
                 adv_sys.start(backup_env);
                 open_adv(&adv_sys);
+            } else if (row == 11) {
+                adv_drivers.start(backup_env);
+                open_adv(&adv_drivers);
             }
         }
     };
@@ -3587,6 +3595,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 update_ui.tick(ms, backup_env);  // asks the daemon how far the update is (background lane)
                 if (ms / 500 != update_last_tick) { update_last_tick = ms / 500; dirty = true; }  // redraw the bar
             }
+            if (modal == ModalKind::ADV && adv_page && adv_page->working()) {
+                adv_page->tick(ms, backup_env);  // 0.8.3: progress of an install that runs in the daemon
+                if (ms / 500 != adv_last_tick) { adv_last_tick = ms / 500; dirty = true; }
+            }
             if (modal == ModalKind::PAD_WIZARD && now > padw_until) {
                 padw_step = 0;
                 modal = ModalKind::SETTINGS;
@@ -3979,6 +3991,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
         dirty = false;
         hit_zones.clear();
+        const auto perf_t0 = std::chrono::steady_clock::now();  // 0.8.3: frame cost, see /tmp/aegis_ui_perf.log
 
         // LAYER 0: Atmospheric Backdrop
         bool in_arcade = (mode == ScreenMode::ARCADE_WHEEL || mode == ScreenMode::ARCADE_GAMES);
@@ -4485,6 +4498,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         {"Guardar Diagnostico (USB)", "Para pedir ayuda"},
                         {"Apagar el equipo sin uso", aegis::advui::idle_label(st.power_idle_off_min)},
                         {"Informacion y mantenimiento", "Acerca de, USB, registros"},
+                        {"Drivers", "Video, Wi-Fi, Bluetooth"},
                     };
                 }
 
@@ -5217,6 +5231,21 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
 
         SDL_RenderPresent(ren);
+        {
+            // 0.8.3: every 120 drawn frames, one line: average and worst time (ms) to draw+present, to tell a slow GPU
+            // path or a vsync wait from a CPU-bound UI. The USB diagnostic saves this file.
+            static int perf_n = 0;
+            static double perf_sum = 0.0, perf_max = 0.0;
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - perf_t0).count();
+            perf_sum += ms;
+            if (ms > perf_max) perf_max = ms;
+            if (++perf_n >= 120) {
+                std::ofstream pf("/tmp/aegis_ui_perf.log", std::ios::app);
+                pf << "renderer=" << (rinfo.name ? rinfo.name : "?") << ' ' << "frames=" << perf_n << ' ' << "avg_ms=" << (perf_sum / perf_n)
+                   << ' ' << "max_ms=" << perf_max << '\n';
+                perf_n = 0; perf_sum = 0.0; perf_max = 0.0;
+            }
+        }
         if (ui_frames < 1000) ++ui_frames;
     }
 

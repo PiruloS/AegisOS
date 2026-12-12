@@ -272,7 +272,7 @@ def run_vm(initrd_path, disk_path, http_root, append, gui=False, extra_raw_disk=
         "-device", "e1000,netdev=net0",
         "-audiodev", "dsound,id=snd0",
         "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
-        "-vga", vga or ("std" if uefi_disk else "vmware"),
+        "-vga", vga or os.environ.get("AEGIS_QEMU_VGA") or ("std" if uefi_disk else "vmware"),  # 0.8.3: AEGIS_QEMU_VGA=virtio|std|vmware tests the video drivers
         "-serial", f"tcp:127.0.0.1:{SERIAL_PORT},server,nowait",
         "-monitor", f"tcp:127.0.0.1:{MON_PORT},server,nowait",
         "-display", "gtk,zoom-to-fit=on" if gui else "none",
