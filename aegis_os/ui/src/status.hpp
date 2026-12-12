@@ -477,9 +477,13 @@ inline LayoutMetrics compute_layout(int width, int height, int scale_pct = 100, 
     LayoutMetrics m{};
     m.width = std::max(640, width);
     m.height = std::max(480, height);
-    m.scale = std::min(double(m.height) / 800.0, double(m.width) / 1280.0);
-    m.scale *= double(std::clamp(scale_pct, 80, 130)) / 100.0;
-    if (m.scale < 0.68) m.scale = 0.68;
+    const double fit_scale = std::min(double(m.height) / 800.0, double(m.width) / 1280.0);
+    m.scale = fit_scale * double(std::clamp(scale_pct, 80, 130)) / 100.0;
+    // 0.8.5: the 0.68 floor keeps text readable, but on a small screen (under about 870 px high) it pushed the bottom
+    // of the menus outside the screen. The floor never goes above what fits.
+    if (m.scale < 0.68) m.scale = std::min(0.68, fit_scale);
+    // 0.8.5: the user scale (up to 130 %) never makes the picture bigger than the screen on a small panel.
+    if (m.scale > fit_scale * 1.0 && fit_scale < 0.9) m.scale = fit_scale;
     auto px = [&](double v) -> int { return std::max(1, int(v * m.scale + 0.5)); };
 
     const int safe_x = std::clamp(safe_pct, 0, 10) * m.width / 100;

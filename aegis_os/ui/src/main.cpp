@@ -1,4 +1,5 @@
 #include "backupscreens.hpp"
+#include "displayfit.hpp"
 #include "advscreens.hpp"
 #include "retrologic.hpp"
 #include "syslogic.hpp"
@@ -646,6 +647,32 @@ bool query_xrandr_current(int* out_w, int* out_h) {
     return ok;
 }
 
+// 0.8.5: read `xrandr --query` whole. Empty when there is no X or no xrandr.
+std::string read_xrandr_text() {
+    FILE* fp = ::popen("/usr/local/bin/xrandr --query 2>/dev/null || xrandr --query 2>/dev/null", "r");
+    if (!fp) return "";
+    std::string out;
+    char buf[1024];
+    while (std::fgets(buf, sizeof(buf), fp)) out += buf;
+    ::pclose(fp);
+    return out;
+}
+
+// 0.8.5: where the TV window goes = the mode the panel really shows. When the X screen is bigger than that mode
+// (virtual size, panning, a leftover mode) it is shrunk to the panel first, so nothing falls outside the picture.
+aegis::dfit::Fit fit_display(aegis::dfit::XrInfo* info_out, bool allow_fix) {
+    aegis::dfit::XrInfo info = aegis::dfit::parse_xrandr(read_xrandr_text());
+    aegis::dfit::Fit f = aegis::dfit::choose_fit(info);
+    if (allow_fix && f.need_fix && !f.fix_args.empty()) {
+        const std::string cmd = "(/usr/local/bin/xrandr " + f.fix_args + " || xrandr " + f.fix_args + ") >/tmp/xrandr_fit.log 2>&1";
+        if (std::system(cmd.c_str()) != 0) std::fprintf(stderr, "aegis-ui: xrandr fix failed: %s\n", f.fix_args.c_str());
+        info = aegis::dfit::parse_xrandr(read_xrandr_text());
+        f = aegis::dfit::choose_fit(info);
+    }
+    if (info_out) *info_out = info;
+    return f;
+}
+
 std::string json_escape(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -879,9 +906,14 @@ int main(int argc, char** argv) {
         open_pad(i);
     }
 
-    int req_w = 1024, req_h = 768;
+    int req_w = 1024, req_h = 768, req_x = 0, req_y = 0;
+    aegis::dfit::XrInfo xinfo;
+    aegis::dfit::Fit xfit;
     if (!windowed) {
-        if (!query_xrandr_current(&req_w, &req_h)) {
+        xfit = fit_display(&xinfo, true);
+        if (xfit.ok) {
+            req_w = xfit.w; req_h = xfit.h; req_x = xfit.x; req_y = xfit.y;
+        } else if (!query_xrandr_current(&req_w, &req_h)) {
             SDL_DisplayMode dm{};
             if (SDL_GetCurrentDisplayMode(0, &dm) == 0 && dm.w >= 640 && dm.h >= 480) {
                 req_w = dm.w;
@@ -895,8 +927,8 @@ int main(int argc, char** argv) {
     Uint32 win_flags = windowed ? 0 : SDL_WINDOW_BORDERLESS;
     SDL_Window* win = SDL_CreateWindow(
         "Aegis OS",
-        windowed ? SDL_WINDOWPOS_UNDEFINED : 0,
-        windowed ? SDL_WINDOWPOS_UNDEFINED : 0,
+        windowed ? SDL_WINDOWPOS_UNDEFINED : req_x,
+        windowed ? SDL_WINDOWPOS_UNDEFINED : req_y,
         req_w, req_h,
         win_flags
     );
@@ -912,6 +944,18 @@ int main(int argc, char** argv) {
     int width = 0, height = 0;
     SDL_GetRendererOutputSize(ren, &width, &height);
     std::fprintf(stderr, "aegis-ui req=%dx%d output=%dx%d\n", req_w, req_h, width, height);
+    // 0.8.5: the picture never goes past the panel. If the renderer is bigger than the mode, cut the window back.
+    if (!windowed && xfit.ok && (width != xfit.w || height != xfit.h)) {
+        std::fprintf(stderr, "aegis-ui: window %dx%d differs from the panel mode %dx%d, resizing\n", width, height, xfit.w, xfit.h);
+        SDL_SetWindowSize(win, xfit.w, xfit.h);
+        SDL_SetWindowPosition(win, xfit.x, xfit.y);
+        SDL_GetRendererOutputSize(ren, &width, &height);
+    }
+    {
+        int ww = 0, wh = 0;
+        SDL_GetWindowSize(win, &ww, &wh);
+        std::fprintf(stderr, "%s\n", aegis::dfit::describe(xinfo, xfit, ww, wh, width, height, width, height, 1.0).c_str());
+    }
     std::fflush(stderr);
     SDL_RendererInfo rinfo{};
     SDL_GetRendererInfo(ren, &rinfo);
@@ -3251,7 +3295,23 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         return nullptr;
     };
 
+    auto next_fit_check = std::chrono::steady_clock::now() + std::chrono::seconds(4);
     while (running) {
+        // 0.8.5: if the screen mode changes after start (Ajustes > resolucion, a cable plugged in), the window follows it.
+        if (!windowed && std::chrono::steady_clock::now() >= next_fit_check) {
+            next_fit_check = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+            aegis::dfit::XrInfo xi;
+            aegis::dfit::Fit nf = fit_display(&xi, false);
+            if (nf.ok && (nf.w != width || nf.h != height)) {
+                if (nf.need_fix && !nf.fix_args.empty()) nf = fit_display(&xi, true);
+                std::fprintf(stderr, "aegis-ui: screen mode changed to %dx%d, window was %dx%d\n", nf.w, nf.h, width, height);
+                SDL_SetWindowSize(win, nf.w, nf.h);
+                SDL_SetWindowPosition(win, nf.x, nf.y);
+                SDL_GetRendererOutputSize(ren, &width, &height);
+                rebuild_ui_resources(true);
+                dirty = true;
+            }
+        }
         bool typing_active = ((modal == ModalKind::HARDWARE && hw_wifi_prompt) || (modal == ModalKind::CUSTOMIZE && cust_stage > 0) || (modal == ModalKind::NONE && mode == ScreenMode::ARCADE_GAMES && rom_search_active));
         // One pad button, from a game controller (SDL button numbers, same on every brand) or a raw joystick.
         // 0.8.1: the question box ("Apagar el equipo?" from the power key, or "Cerrar ...?" from Alt+F4 / Ctrl+Q).

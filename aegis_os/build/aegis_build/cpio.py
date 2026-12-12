@@ -516,7 +516,8 @@ if [ -x /usr/local/bin/aegisd ] && [ -x /usr/local/bin/aegis-ui ]; then
     echo "sdl=${SDL_DRV:-opengl}" >> /tmp/aegis_power.log
     { echo "sdl=${SDL_DRV:-opengl}"; grep -iE 'glamor|AIGLX|LoadModule: "(modesetting|intel|amdgpu|radeon|nouveau|fbdev|vesa)"|modeset\(0\)|EE' "$XLOG" 2>/dev/null | head -n 24; } >> /tmp/aegis_gpu.log 2>/dev/null || true
     DISPLAY=:0 xhost +SI:localuser:tc >/dev/null 2>&1 || DISPLAY=:0 xhost +local: >/dev/null 2>&1 || true
-    if [ ! -e /dev/dri/card0 ]; then
+    # 0.8.5: solo en una maquina virtual. En un notebook real un modo fijo de 1280x720 deja la imagen en una esquina del panel.
+    if [ ! -e /dev/dri/card0 ] && grep -qw hypervisor /proc/cpuinfo 2>/dev/null; then
       PRE_XR="/usr/local/bin/xrandr -s 1280x720 >/tmp/xrandr.log 2>&1 || true;"
     fi
     su - tc -c "export DISPLAY=:0; export XDG_RUNTIME_DIR=/run/user/$TC_UID; export $SDL_DRV; $PRE_XR /usr/local/bin/aegis-supervise aegis-ui /usr/local/bin/aegis-ui >/tmp/aegis_ui.log 2>&1" &

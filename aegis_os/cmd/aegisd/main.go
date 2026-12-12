@@ -530,7 +530,26 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 			st = state.SetSetupDone(statePath, *req.SetupDone)
 		}
 		res := strings.TrimSpace(req.Resolution)
-		if !req.DryRun && (res == "1280x720" || res == "1280x800" || res == "1920x1080" || res == "1024x768") {
+		if !req.DryRun && (res == "auto") {
+			// 0.8.5: "Automatico" = the panel's own mode (the one marked preferred), not a fixed size.
+			if _, err := exec.LookPath("xrandr"); err == nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				q := exec.CommandContext(ctx, "xrandr", "--query")
+				q.Env = append(os.Environ(), "DISPLAY=:0")
+				raw, _ := q.Output()
+				for _, o := range hardware.ParseXrandr(string(raw)) {
+					if !o.Connected || !o.Active {
+						continue
+					}
+					cmd := exec.CommandContext(ctx, "xrandr", "--output", o.Name, "--auto")
+					cmd.Env = append(os.Environ(), "DISPLAY=:0")
+					if err := cmd.Run(); err != nil {
+						log.Printf("aegisd: xrandr --output %s --auto: %v", o.Name, err)
+					}
+				}
+				cancel()
+			}
+		} else if !req.DryRun && (res == "1280x720" || res == "1280x800" || res == "1920x1080" || res == "1024x768") {
 			if _, err := exec.LookPath("xrandr"); err == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				cmd := exec.CommandContext(ctx, "xrandr", "-s", res)
