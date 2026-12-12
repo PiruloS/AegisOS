@@ -579,7 +579,13 @@ public:
         int n = int(info.zones.size()), cur = 0;
         for (int i = 0; i < n; ++i) if (info.zones[size_t(i)].id == info.tz) cur = i;
         cur = ((cur + d) % n + n) % n;
-        send(e, "{\"cmd\":\"sys_time_set\",\"tz\":\"" + esc(info.zones[size_t(cur)].id) + "\"}", [this, &e](const std::string& raw) { after_set(raw, e); });
+        set_zone(cur, e);
+    }
+
+    // 0.8.5: the zone list picks one directly.
+    void set_zone(int i, Env& e) {
+        if (!info.present || busy || i < 0 || i >= int(info.zones.size())) return;
+        send(e, "{\"cmd\":\"sys_time_set\",\"tz\":\"" + esc(info.zones[size_t(i)].id) + "\"}", [this, &e](const std::string& raw) { after_set(raw, e); });
     }
 
     void toggle_format(Env& e) {

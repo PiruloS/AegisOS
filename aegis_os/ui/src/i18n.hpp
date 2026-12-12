@@ -985,6 +985,21 @@ inline const Pair* exact_table(size_t* n) {
         {"Bajando el driver de internet.", "Downloading the driver from the internet."},
         {"no se encontro", "not found"},
         {"otra marca", "other brand"},
+        // 0.8.5: drop-down lists
+        {"Arriba/Abajo elegir  |  Aceptar confirmar  |  Atras cancelar", "Up/Down choose  |  Accept confirm  |  Back cancel"},
+        {"Automatico (recomendado)", "Automatic (recommended)"},
+        {"Tema", "Theme"},
+        {"Tamano de la interfaz", "Interface size"},
+        {"Cursor virtual", "Virtual cursor"},
+        {"Teclado virtual", "On-screen keyboard"},
+        {"Pantallas", "Screens"},
+        {"Apagar pantalla sin actividad", "Turn screen off when idle"},
+        {"Margen de la TV", "TV margin"},
+        {"Salida de audio", "Audio output"},
+        {"Volumen", "Volume"},
+        {"No hay zonas horarias disponibles", "No time zones available"},
+        {"Nucleo del juego", "Game core"},
+        {"MAME 2003 Plus", "MAME 2003 Plus"},
     };
     *n = sizeof(t) / sizeof(t[0]);
     return t;
@@ -1136,6 +1151,7 @@ inline const Pair* prefix_table(size_t* n) {
         {"Instalado: ", "Installed: "},
         {"Wi-Fi: ", "Wi-Fi: "},
         {"Bluetooth: ", "Bluetooth: "},
+        {"Automatico (recomendado: ", "Automatic (recommended: "},
     };
     *n = sizeof(t) / sizeof(t[0]);
     return t;
@@ -1187,6 +1203,8 @@ inline const Pair* suffix_table(size_t* n) {
         {" archivos", " files"},
         // 0.8.3: Settings > Sistema > Drivers
         {" por instalar", " to install"},
+        {" (nativa)", " (native)"},
+        {" (normal)", " (normal)"},
     };
     *n = sizeof(t) / sizeof(t[0]);
     return t;

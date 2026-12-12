@@ -7,6 +7,7 @@
 // Daemon commands (names are fixed in docs/handover/w7_go.md, w7c_go.md and w7d_update_github.md).
 
 #include "backuplogic.hpp"
+#include "choicelist.hpp"
 
 #include <functional>
 #include <map>
@@ -79,6 +80,9 @@ public:
     virtual void open(Env&) {}
     virtual void on_step(int, Env&) {}        // left (-1) / right (+1) on the focused row
     virtual bool on_accept(Env& e) = 0;       // true = close the whole screen
+    // 0.8.5: a row with 3 or more values opens a list (pop) instead of turning through them. Pages override this.
+    virtual bool open_choices(Env&) { return false; }
+    ChoiceList pop;
     virtual bool on_back(Env&) { return true; }  // true = close the whole screen
     virtual void tick(long long, Env&) {}
     virtual bool working() const { return false; }
@@ -93,8 +97,16 @@ public:
         if (n > 0) foc = std::max(0, std::min(i, n - 1));
     }
 
+    // What the screen calls for Aceptar: the open list takes it, then a row with a list opens it, else the normal action.
+    bool accept(Env& e) {
+        if (pop.open) { pop.accept(); return false; }
+        if (open_choices(e)) return false;
+        return on_accept(e);
+    }
+
     // Returns true when the whole screen must close.
     bool on_dir(const std::string& dir, Env& e) {
+        if (pop.open) { pop.nav(dir); return false; }
         if (dir == "back") return on_back(e);
         if (dir == "up" || dir == "down" || dir == "left" || dir == "right") moved();
         int n = item_count();
@@ -102,8 +114,8 @@ public:
         if (foc >= n) foc = n - 1;
         if (dir == "up") foc = (foc + n - 1) % n;
         else if (dir == "down") foc = (foc + 1) % n;
-        else if (dir == "left") on_step(-1, e);
-        else if (dir == "right") on_step(1, e);
+        else if (dir == "left") { if (!open_choices(e)) on_step(-1, e); }
+        else if (dir == "right") { if (!open_choices(e)) on_step(1, e); }
         return false;
     }
 

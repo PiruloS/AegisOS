@@ -55,7 +55,7 @@ inline XrInfo parse_xrandr(const std::string& text) {
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
-        if (line.compare(0, 7, "Screen ") == 0) {
+        if (line[0] == 'S' && line.compare(1, 5, "creen") == 0) {
             const size_t p = line.find("current ");
             if (p != std::string::npos) std::sscanf(line.c_str() + p, "current %d x %d", &info.screen_w, &info.screen_h);
             continue;
@@ -116,7 +116,7 @@ inline Fit choose_fit(const XrInfo& info) {
             if (o.connected) {
                 f.output = o.name;
                 f.need_fix = true;
-                f.fix_args = "--output " + o.name + " --auto";
+                f.fix_args = "--output " + o.name + ' ' + "--auto";
                 return f;
             }
         }
@@ -130,7 +130,7 @@ inline Fit choose_fit(const XrInfo& info) {
         // Only one screen lit: shrink the X screen to it and switch panning off. Several screens: leave them alone.
         if (active_count == 1) {
             const std::string wh = std::to_string(best->w) + "x" + std::to_string(best->h);
-            f.fix_args = "--fb " + wh + " --output " + best->name + " --mode " + wh + " --pos 0x0 --panning 0x0";
+            f.fix_args = "--fb " + wh + ' ' + "--output " + best->name + ' ' + "--mode " + wh + ' ' + "--pos 0x0 --panning 0x0";
             f.x = 0; f.y = 0;
         }
     }
@@ -142,15 +142,21 @@ inline bool window_fits(int win_w, int win_h, const Fit& f) { return f.ok && win
 
 // One line for the USB diagnostic (/tmp/aegis_ui.log).
 inline std::string describe(const XrInfo& info, const Fit& f, int win_w, int win_h, int out_w, int out_h, int lw, int lh, double scale) {
+    auto sp = [](std::string& s, const std::string& k) { s += ' '; s += k; };
     std::string s = "aegis-ui display: xscreen=" + std::to_string(info.screen_w) + "x" + std::to_string(info.screen_h);
     for (const auto& o : info.outs) {
         if (!o.connected) continue;
-        s += " out=" + o.name + (o.primary ? "(primary)" : "") + " active=" + (o.active ? std::to_string(o.w) + "x" + std::to_string(o.h) + "+" + std::to_string(o.x) + "+" + std::to_string(o.y) : std::string("no"));
-        s += " cur=" + o.current + " pref=" + o.preferred;
+        sp(s, "out=" + o.name + (o.primary ? "(primary)" : ""));
+        sp(s, "active=" + (o.active ? std::to_string(o.w) + "x" + std::to_string(o.h) + "+" + std::to_string(o.x) + "+" + std::to_string(o.y) : std::string("no")));
+        sp(s, "cur=" + o.current);
+        sp(s, "pref=" + o.preferred);
     }
-    s += " fit=" + std::to_string(f.w) + "x" + std::to_string(f.h) + " fix=" + (f.need_fix ? (f.fix_args.empty() ? "skipped" : f.fix_args) : "no");
-    s += " window=" + std::to_string(win_w) + "x" + std::to_string(win_h) + " renderer=" + std::to_string(out_w) + "x" + std::to_string(out_h);
-    s += " logical=" + std::to_string(lw) + "x" + std::to_string(lh) + " scale=" + std::to_string(scale);
+    sp(s, "fit=" + std::to_string(f.w) + "x" + std::to_string(f.h));
+    sp(s, "fix=" + (f.need_fix ? (f.fix_args.empty() ? std::string("skipped") : f.fix_args) : std::string("no")));
+    sp(s, "window=" + std::to_string(win_w) + "x" + std::to_string(win_h));
+    sp(s, "renderer=" + std::to_string(out_w) + "x" + std::to_string(out_h));
+    sp(s, "logical=" + std::to_string(lw) + "x" + std::to_string(lh));
+    sp(s, "scale=" + std::to_string(scale));
     return s;
 }
 

@@ -31,12 +31,12 @@ struct ScopeBar {
         int n = int(scopes.size());
         cur = ((cur + d) % n + n) % n;
     }
-    std::string label() const {
-        const std::string& s = scope();
+    static std::string name_of(const std::string& s) {
         if (s == "game") return "Este juego";
         if (s == "system") return "Esta consola";
         return "Todos los juegos";
     }
+    std::string label() const { return name_of(scope()); }
     std::string note() const {
         const std::string& s = scope();
         if (s == "game") return "Lo que cambies vale solo para este juego.";
@@ -215,6 +215,32 @@ public:
     void on_step(int d, Env& e) override { act(d, e); }
     void moved() override { confirm_reset = false; }
 
+    // 0.8.5: every setting row (Normal + 2 or more values) and the "Aplicar a" row (3 layers) open a list.
+    bool open_choices(Env& e) override {
+        if (bar.present() && foc == 0) {
+            if (bar.scopes.size() < 3) return false;
+            std::vector<std::string> l;
+            for (const auto& s : bar.scopes) l.push_back(ScopeBar::name_of(s));
+            pop.show("Aplicar a", l, bar.cur, [this](int i) { bar.cur = i; });
+            return true;
+        }
+        const Cap* c = cap_at(foc);
+        if (!c || !loaded || busy) return false;
+        std::vector<std::string> l{"Normal"};
+        for (const auto& v : c->values) l.push_back(value_label(c->key, v));
+        const auto& lay = layer[layer_index()];
+        auto cur = lay.find(c->key);
+        int ci = 0;
+        if (cur != lay.end()) {
+            for (size_t i = 0; i < c->values.size(); ++i) {
+                if (c->values[i] == cur->second) { ci = int(i) + 1; break; }
+            }
+        }
+        const Cap cap = *c;
+        pop.show(key_label(c->key), l, ci, [this, &e, cap](int i) { set_choice(cap, i, e); });
+        return true;
+    }
+
     bool on_accept(Env& e) override {
         int n = item_count();
         if (foc == n - 1) return true;  // Volver
@@ -264,6 +290,12 @@ private:
         }
         int n = int(c->values.size()) + 1;
         idx = ((idx + d) % n + n) % n;
+        set_choice(*c, idx, e);
+    }
+
+    // idx: 0 = Normal (erase in this layer), then the allowed values.
+    void set_choice(const Cap& cc, int idx, Env& e) {
+        const Cap* c = &cc;
         std::string val;
         if (idx == 0) val = "null";
         else if (c->kind == "bool") val = c->values[size_t(idx - 1)] == "true" ? "true" : "false";
@@ -372,6 +404,36 @@ public:
     void on_step(int d, Env& e) override { act(d, e); }
     void moved() override { confirm_clear = false; }
 
+    // 0.8.5: each button row (Normal, 15 buttons, Sin funcion) and the "Aplicar a" row (3 layers) open a list.
+    bool open_choices(Env& e) override {
+        if (bar.present() && foc == 0) {
+            if (bar.scopes.size() < 3) return false;
+            std::vector<std::string> l;
+            for (const auto& s : bar.scopes) l.push_back(ScopeBar::name_of(s));
+            pop.show("Aplicar a", l, bar.cur, [this](int i) { bar.cur = i; });
+            return true;
+        }
+        int bi = foc - bar_rows();
+        if (bi < 0 || bi >= 16 || !loaded || busy) return false;
+        const std::string b = remap_buttons()[bi];
+        std::vector<std::string> opts{""}, labels{"Normal"};
+        for (int i = 0; i < 16; ++i) {
+            if (b != remap_buttons()[i]) { opts.push_back(remap_buttons()[i]); labels.push_back(button_name(remap_buttons()[i])); }
+        }
+        opts.push_back("none");
+        labels.push_back("Sin funcion");
+        const auto& lay = layer[layer_index()];
+        auto cur = lay.find(b);
+        int ci = 0;
+        if (cur != lay.end()) {
+            for (size_t i = 1; i < opts.size(); ++i) {
+                if (opts[i] == cur->second) { ci = int(i); break; }
+            }
+        }
+        pop.show("Boton " + button_name(b), labels, ci, [this, &e, b, opts](int i) { set_dest(b, opts, i, e); });
+        return true;
+    }
+
     bool on_accept(Env& e) override {
         int n = item_count();
         if (foc == n - 1) return true;
@@ -421,7 +483,11 @@ private:
         }
         int n = int(opts.size());
         idx = ((idx + d) % n + n) % n;
-        std::map<std::string, std::string> next = lay;
+        set_dest(b, opts, idx, e);
+    }
+
+    void set_dest(const std::string& b, const std::vector<std::string>& opts, int idx, Env& e) {
+        std::map<std::string, std::string> next = layer[layer_index()];
         if (idx == 0) next.erase(b);
         else next[b] = opts[size_t(idx)];
         save(next, e);

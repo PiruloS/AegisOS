@@ -4,6 +4,7 @@
 
 #include "advpage.hpp"
 #include "backupscreens.hpp"
+#include "choicelist.hpp"
 #include "design.hpp"
 #include "powerlogic.hpp"
 
@@ -13,6 +14,40 @@ namespace aegis {
 namespace advui {
 
 using Fonts = backupui::Fonts;
+
+// 0.8.5: the drop-down list of ChoiceList (choicelist.hpp). A box over the whole screen: title, the values, the one in
+// use marked with "*". It scrolls when the values do not fit, and always stays inside the screen.
+// add_zone(rect, i) registers a mouse area for value i.
+inline void draw_choice(SDL_Renderer* ren, const ChoiceList& c, const Fonts& f, int width, int height, double scale,
+                        const std::function<void(SDL_Rect, int)>& add_zone) {
+    if (!c.open) return;
+    auto px = [&](double v) { return std::max(1, int(v * scale + 0.5)); };
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 170);
+    SDL_Rect all{0, 0, width, height};
+    SDL_RenderFillRect(ren, &all);
+    const int n = int(c.labels.size());
+    const int row_h = px(38), step = px(42);
+    const int head = px(56), foot = px(40);
+    int max_vis = std::max(3, (height - px(60) - head - foot) / step);
+    max_vis = std::min(max_vis, n);
+    int bw = std::min(width - px(40), px(560)), bh = head + max_vis * step + foot;
+    SDL_Rect box{(width - bw) / 2, std::max(px(10), (height - bh) / 2), bw, bh};
+    blit_rounded_box(ren, box, px(16), Color{14, 22, 38, 250}, ARCADE_BLUE, 2, false);
+    blit_text(ren, f.mid, c.title, TEXT, box.x + px(24), box.y + px(14), false, {}, box.w - px(48));
+    int first = 0;
+    if (c.idx >= max_vis) first = c.idx - max_vis + 1;
+    int y = box.y + head;
+    for (int i = first; i < n && i < first + max_vis; ++i) {
+        const bool sel = (i == c.idx);
+        SDL_Rect rr{box.x + px(16), y, box.w - px(32), row_h};
+        blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 240} : PILL_BG, sel ? ARCADE_BLUE : CARD_BORDER, sel ? 2 : 1, false);
+        if (add_zone) add_zone(rr, i);
+        blit_text(ren, f.small, std::string(i == c.cur ? "* " : "  ") + c.labels[size_t(i)], sel ? TEXT : MUTED, rr.x + px(14), rr.y + px(8), false, {}, rr.w - px(28));
+        y += step;
+    }
+    blit_text(ren, f.tiny, "Arriba/Abajo elegir  |  Aceptar confirmar  |  Atras cancelar", MUTED, box.x + px(24), box.y + bh - foot + px(8), false, {}, box.w - px(48));
+}
 
 // Draws a page inside the modal rectangle mr. add_zone(rect, row) registers a mouse area for a row.
 // A row value "x\ty" draws x as the value and y (where the value comes from) small and muted after it.

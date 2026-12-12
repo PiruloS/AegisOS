@@ -1,5 +1,6 @@
 #include "backupscreens.hpp"
 #include "displayfit.hpp"
+#include "choicelist.hpp"
 #include "advscreens.hpp"
 #include "retrologic.hpp"
 #include "syslogic.hpp"
@@ -664,7 +665,7 @@ aegis::dfit::Fit fit_display(aegis::dfit::XrInfo* info_out, bool allow_fix) {
     aegis::dfit::XrInfo info = aegis::dfit::parse_xrandr(read_xrandr_text());
     aegis::dfit::Fit f = aegis::dfit::choose_fit(info);
     if (allow_fix && f.need_fix && !f.fix_args.empty()) {
-        const std::string cmd = "(/usr/local/bin/xrandr " + f.fix_args + " || xrandr " + f.fix_args + ") >/tmp/xrandr_fit.log 2>&1";
+        const std::string cmd = "(/usr/local/bin/xrandr " + f.fix_args + "|| xrandr " + f.fix_args + ") >/tmp/xrandr_fit.log 2>&1";
         if (std::system(cmd.c_str()) != 0) std::fprintf(stderr, "aegis-ui: xrandr fix failed: %s\n", f.fix_args.c_str());
         info = aegis::dfit::parse_xrandr(read_xrandr_text());
         f = aegis::dfit::choose_fit(info);
@@ -684,7 +685,7 @@ std::string json_escape(const std::string& s) {
 }
 
 // 0.8.1: extra fields for the QEMU cases (install row, cursor, power key question, Apagando screen).
-struct UiExtra { bool install_hidden = false, cursor_vis = false, power_ask = false, shutting = false; int settings_idx = 0; };
+struct UiExtra { bool install_hidden = false, cursor_vis = false, power_ask = false, shutting = false; int settings_idx = 0; bool choice_open = false; int choice_idx = 0, choice_count = 0, set_cat = 0; };
 
 void write_ui_status(int w, int h, const char* driver, ScreenMode mode, ModalKind modal, const aegis::DaemonStatus& st,
                      const UiExtra& x = UiExtra{}) {
@@ -717,6 +718,10 @@ void write_ui_status(int w, int h, const char* driver, ScreenMode mode, ModalKin
         << "  \"power_ask\": " << (x.power_ask ? "true" : "false") << ",\n"
         << "  \"shutting\": " << (x.shutting ? "true" : "false") << ",\n"
         << "  \"settings_idx\": " << x.settings_idx << ",\n"
+        << "  \"set_cat\": " << x.set_cat << ",\n"
+        << "  \"choice_open\": " << (x.choice_open ? "true" : "false") << ",\n"
+        << "  \"choice_idx\": " << x.choice_idx << ",\n"
+        << "  \"choice_count\": " << x.choice_count << ",\n"
         << "  \"phase\": " << st.phase << "\n"
         << "}\n";
 }
@@ -972,6 +977,9 @@ int main(int argc, char** argv) {
     aegis::ThemePalette pal = aegis::theme_of(st);
     aegis::set_thick_focus(st.access_thick);
     aegis::LayoutMetrics m = aegis::compute_layout(width, height, st.ui_scale_pct, aegis::effective_safe_pct(st.access_safe_pct, st.ui_overscan));
+    std::fprintf(stderr, "aegis-ui layout: screen=%dx%d scale=%.2f margin=%d ui_scale_pct=%d safe_pct=%d\n", width, height, m.scale, m.margin,
+                 st.ui_scale_pct, aegis::effective_safe_pct(st.access_safe_pct, st.ui_overscan));
+    std::fflush(stderr);
     auto font_pt = [&](int base) -> int { return std::max(10, int(base * m.scale + 0.5)); };
     auto px = [&](double v) -> int { return std::max(1, int(v * m.scale + 0.5)); };
 
@@ -1299,6 +1307,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         HZ_TOP,
         HZ_STREAM_CTA,
         HZ_DOCK,
+        HZ_CHOICE,
         HZ_WHEEL_BTN,
         HZ_WHEEL_ROW,
         HZ_GAME_BTN,
@@ -1482,19 +1491,19 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
     };
 
-    auto cycle_wallpaper = [&](const std::string& target, const std::string& cur_val, int dir) {
+    auto wallpaper_index = [](const std::string& cur_val) { return cur_val == "solid:black" ? 1 : (cur_val == "solid:gradient" ? 2 : 0); };
+    auto set_wallpaper_idx = [&](const std::string& target, int idx) {
         const char* vals[] = {"default", "solid:black", "solid:gradient"};
         const char* names[] = {"Default", "OLED Negro", "Degradado Tema"};
-        int idx = 0;
-        if (cur_val == "solid:black") idx = 1;
-        else if (cur_val == "solid:gradient") idx = 2;
-        idx = (idx + dir + 3) % 3;
         std::string cmd = "{\"cmd\":\"set_wallpaper_preset\",\"target\":\"" + target + "\",\"preset\":\"" + vals[idx] + "\"}";
         aegis::DaemonStatus ns = aegis::parse_daemon_status(query_unix_socket(sock_path, cmd));
         if (ns.connected) st.bg_streaming = ns.bg_streaming, st.bg_arcade = ns.bg_arcade;
         else st = fetch_status(sock_path);
         sync_live_appearance();
         set_toast("Fondo " + target + ": " + names[idx]);
+    };
+    auto cycle_wallpaper = [&](const std::string& target, const std::string& cur_val, int dir) {
+        set_wallpaper_idx(target, (wallpaper_index(cur_val) + dir + 3) % 3);
     };
 
     auto apply_ui_prefs_cmd = [&](const std::string& json_cmd, const std::string& toast_str) {
@@ -1696,7 +1705,220 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         });
     };
 
+    // 0.8.5: the drop-down list of the main settings rows, the wizard and the game menu (pages keep their own in Page::pop).
+    aegis::ChoiceList main_pop;
+    auto active_choice = [&]() -> aegis::ChoiceList* {
+        if (main_pop.open) return &main_pop;
+        if (modal == ModalKind::ADV && adv_page && adv_page->pop.open) return &adv_page->pop;
+        return nullptr;
+    };
+    // Opens the list; the pick runs apply(index) and then redraws.
+    auto pick_from = [&](const std::string& title, std::vector<std::string> labels, int cur, std::function<void(int)> apply) {
+        main_pop.show(title, std::move(labels), cur, [&, apply](int i) { apply(i); dirty = true; });
+        dirty = true;
+    };
+
+    // 0.8.5: resolution list. The values are the modes the screen really offers (xrandr, via display_info), with
+    // "Automatico (recomendado)" first = the panel's own mode. The change keeps the "Conservar?" question.
+    auto open_resolution_list = [&]() {
+        refresh_display();
+        const int pi = display_primary_index();
+        if (!disp.available || pi < 0 || disp.outputs[pi].modes.empty()) {
+            set_toast("No hay resoluciones disponibles");
+            return;
+        }
+        const aegis::DisplayOutputItem out = disp.outputs[pi];
+        std::vector<std::string> labels{out.preferred.empty() ? std::string("Automatico (recomendado)") : "Automatico (recomendado: " + out.preferred + ")"};
+        int cur = (out.preferred.empty() || out.mode == out.preferred) ? 0 : -1;
+        for (size_t i = 0; i < out.modes.size(); ++i) {
+            labels.push_back(out.modes[i] + (out.modes[i] == out.preferred ? " (nativa)" : ""));
+            if (cur < 0 && out.modes[i] == out.mode) cur = int(i) + 1;
+        }
+        if (cur < 0) cur = 0;
+        const std::vector<std::string> modes = out.modes;
+        pick_from("Resolucion de la pantalla", labels, cur, [&, out, modes](int i) {
+            if (i == 0) {
+                if (!out.preferred.empty() && out.mode != out.preferred) {
+                    display_change("{\"cmd\":\"display_set_resolution\",\"device\":\"" + json_escape(out.name) + "\",\"resolution\":\"" + json_escape(out.preferred) + "\"}",
+                                   "Resolucion: Automatica (" + out.preferred + ")");
+                }
+                apply_ui_prefs_cmd(R"({"cmd":"set_ui_prefs","resolution":"auto"})", "Resolucion: Automatica");
+            } else {
+                display_change("{\"cmd\":\"display_set_resolution\",\"device\":\"" + json_escape(out.name) + "\",\"resolution\":\"" + json_escape(modes[size_t(i - 1)]) + "\"}",
+                               "Resolucion " + out.name + ": " + modes[size_t(i - 1)]);
+            }
+        });
+    };
+
+    // 0.8.5: every settings row with 3 or more values opens a list (Enter, or Left/Right). Rows that are a slider
+    // (UI size, cursor speed, volume, TV margin) keep Left/Right as a small step and open the list with Enter.
+    // Returns true when it took the press. Two-value rows (SI/NO, language) still switch at once.
+    auto open_setting_list = [&](int cat, int row, int step_dir, bool is_enter) -> bool {
+        const bool by_enter = is_enter && step_dir == 0;
+        const bool by_side = step_dir != 0;
+        if (cat == 0 && (by_enter || by_side)) {
+            if (row == 0) {
+                const std::string cname = st.custom_theme_name.empty() ? std::string("Personalizado") : st.custom_theme_name;
+                const std::vector<std::string> ths{"aegis", "emerald", "amber", "mono", "custom"};
+                std::vector<std::string> names{"Aegis Classic", "Esmeralda", "Ambar Pro", "Mono Grafito", cname};
+                const int tcount = st.has_custom_theme ? 5 : 4;
+                names.resize(size_t(tcount));
+                int cur = 0;
+                for (int i = 0; i < tcount; ++i) if (st.ui_theme == ths[size_t(i)]) { cur = i; break; }
+                pick_from("Tema", names, cur, [&, ths, names](int i) {
+                    apply_ui_prefs_cmd("{\"cmd\":\"set_ui_prefs\",\"theme\":\"" + ths[size_t(i)] + "\"}", "Tema: " + names[size_t(i)]);
+                });
+                return true;
+            }
+            if (row == 1 || row == 2) {
+                const std::string target = row == 1 ? "streaming" : "arcade";
+                pick_from(row == 1 ? "Fondo de Streaming" : "Fondo de Arcade", {"Default", "OLED Negro", "Degradado Tema"},
+                          wallpaper_index(row == 1 ? st.bg_streaming : st.bg_arcade), [&, target](int i) { set_wallpaper_idx(target, i); });
+                return true;
+            }
+        }
+        if (cat == 0 && row == 6 && by_enter) {
+            std::vector<std::string> l;
+            int cur = 4;
+            for (int v = 80; v <= 130; v += 5) {
+                l.push_back(std::to_string(v) + "%" + (v == 100 ? " (normal)" : ""));
+                if (v == aegis::next_scale_pct(st.ui_scale_pct, 0)) cur = (v - 80) / 5;
+            }
+            pick_from("Tamano de la interfaz", l, cur, [&](int i) {
+                const int ns = 80 + i * 5;
+                apply_ui_prefs_cmd("{\"cmd\":\"set_ui_prefs\",\"ui_scale_pct\":" + std::to_string(ns) + "}", "Escala UI: " + std::to_string(ns) + "%");
+            });
+            return true;
+        }
+        if (cat == 1) {
+            if (row == 0 && (by_enter || by_side)) {
+                static const char* cms[] = {"auto", "always", "hidden"};
+                int cur = 0;
+                for (int i = 0; i < 3; ++i) if (st.cursor_mode == cms[i]) cur = i;
+                pick_from("Cursor virtual", {"Automatico", "Siempre visible", "Oculto"}, cur, [&](int i) {
+                    query_unix_socket(sock_path, std::string(R"({"cmd":"set_cursor_prefs","cursor_mode":")") + cms[i] + "\",\"cursor_speed\":" + std::to_string(st.cursor_speed) + "}");
+                    st = fetch_status(sock_path);
+                    set_toast("Cursor virtual: " + st.cursor_mode);
+                });
+                return true;
+            }
+            if (row == 1 && by_enter) {
+                pick_from("Velocidad del cursor", {"1x", "2x", "3x", "4x", "5x"}, std::clamp(st.cursor_speed, 1, 5) - 1, [&](int i) {
+                    query_unix_socket(sock_path, "{\"cmd\":\"set_cursor_prefs\",\"cursor_mode\":\"" + st.cursor_mode + "\",\"cursor_speed\":" + std::to_string(i + 1) + "}");
+                    st = fetch_status(sock_path);
+                    set_toast("Velocidad del cursor: " + std::to_string(st.cursor_speed) + "x");
+                });
+                return true;
+            }
+            if ((row == 2 || row == 6) && (by_enter || by_side)) {
+                open_resolution_list();
+                return true;
+            }
+            if (row == 4 && (by_enter || by_side)) {
+                static const char* oms[] = {"auto", "always", "off"};
+                static const char* onames[] = {"Auto", "Siempre visible", "Oculto"};
+                int cur = 0;
+                for (int i = 0; i < 3; ++i) if (st.osk_mode == oms[i]) cur = i;
+                pick_from("Teclado virtual", {onames[0], onames[1], onames[2]}, cur, [&](int i) {
+                    apply_ui_prefs_cmd(std::string(R"({"cmd":"set_ui_prefs","osk_mode":")") + oms[i] + "\"}", std::string("Teclado virtual: ") + onames[i]);
+                });
+                return true;
+            }
+            if (row == 5 && (by_enter || by_side)) {
+                refresh_display();
+                if (!disp.available) { set_toast("No se pudo leer las pantallas"); return true; }
+                if (display_connected_count() < 2) { set_toast("Conecta una segunda pantalla para cambiar el modo"); return true; }
+                static const char* modes[] = {"primary_only", "duplicate", "extend", "secondary_only"};
+                int cur = 0;
+                std::vector<std::string> l;
+                for (int i = 0; i < 4; ++i) { if (disp.layout == modes[i]) cur = i; l.push_back(display_layout_name(modes[i])); }
+                pick_from("Pantallas", l, cur, [&](int i) {
+                    display_change(std::string(R"({"cmd":"display_set_mode","action":")") + modes[i] + "\"}", "Pantallas: " + display_layout_name(modes[i]));
+                });
+                return true;
+            }
+            if (row == 8 && (by_enter || by_side)) {
+                static const int kChoices[6] = {0, 5, 10, 15, 30, 60};
+                std::vector<std::string> l;
+                int cur = 3;
+                for (int i = 0; i < 6; ++i) {
+                    l.push_back(kChoices[i] == 0 ? std::string("Nunca") : std::to_string(kChoices[i]) + " min");
+                    if (kChoices[i] == st.screen_off_min) cur = i;
+                }
+                pick_from("Apagar pantalla sin actividad", l, cur, [&](int i) {
+                    aegis::DaemonStatus ns = aegis::parse_daemon_status(
+                        query_unix_socket(sock_path, "{\"cmd\":\"set_screen_off\",\"delta\":" + std::to_string(kChoices[i]) + "}"));
+                    if (ns.connected) st.screen_off_min = ns.screen_off_min;
+                    set_toast(st.screen_off_min == 0 ? "La pantalla no se apaga sola" : "Pantalla se apaga a los " + std::to_string(st.screen_off_min) + " min sin actividad");
+                });
+                return true;
+            }
+            if (row == 9 && by_enter) {
+                std::vector<std::string> l;
+                for (int v = 0; v <= 10; ++v) l.push_back(v == 0 ? std::string("Apagado") : std::to_string(v) + "%");
+                pick_from("Margen de la TV", l, std::clamp(st.ui_overscan, 0, 10), [&](int i) {
+                    query_unix_socket(sock_path, "{\"cmd\":\"ui_pref_set\",\"key\":\"overscan\",\"value\":" + std::to_string(i) + "}");
+                    st = fetch_status(sock_path);
+                    sync_live_appearance();
+                    set_toast(st.ui_overscan == 0 ? "Margen de TV apagado: manda Margen seguro" : "Margen de TV: " + std::to_string(st.ui_overscan) + "%");
+                });
+                return true;
+            }
+        }
+        if (cat == 2) {
+            if (row == 1 && (by_enter || by_side) && st.audio_sinks.size() >= 3) {
+                std::vector<std::string> l;
+                int cur = 0;
+                for (size_t i = 0; i < st.audio_sinks.size(); ++i) {
+                    l.push_back(st.audio_sinks[i].label.empty() ? st.audio_sinks[i].id : st.audio_sinks[i].label);
+                    if (st.audio_sinks[i].is_default) cur = int(i);
+                }
+                const std::vector<aegis::AudioSinkItem> sinks = st.audio_sinks;
+                pick_from("Salida de audio", l, cur, [&, sinks](int i) {
+                    aegis::DaemonStatus ns = aegis::parse_daemon_status(
+                        query_unix_socket(sock_path, "{\"cmd\":\"hw_audio_select\",\"id\":\"" + json_escape(sinks[size_t(i)].id) + "\"}"));
+                    if (ns.connected) st = std::move(ns);
+                    set_toast("Audio: " + st.audio_active_label);
+                });
+                return true;
+            }
+            if (row == 2 && by_enter) {
+                std::vector<std::string> l;
+                for (int v = 0; v <= 100; v += 10) l.push_back(std::to_string(v) + "%");
+                pick_from("Volumen", l, std::clamp((st.audio_vol_pct + 5) / 10, 0, 10), [&](int i) {
+                    query_unix_socket(sock_path, "{\"cmd\":\"hw_audio_volume\",\"percent\":" + std::to_string(i * 10) + "}");
+                    st = fetch_status(sock_path);
+                    set_toast("Volumen: " + std::to_string(st.audio_vol_pct) + "%");
+                });
+                return true;
+            }
+        }
+        if (cat == 5 && row == 0 && (by_enter || by_side)) {
+            static const int kSafe[5] = {0, 3, 5, 7, 10};
+            std::vector<std::string> l;
+            int cur = 2;
+            for (int i = 0; i < 5; ++i) { l.push_back(std::to_string(kSafe[i]) + "%"); if (kSafe[i] == st.access_safe_pct) cur = i; }
+            pick_from("Margen seguro", l, cur, [&](int i) {
+                apply_access_cmd("{\"cmd\":\"set_access\",\"safe_pct\":" + std::to_string(kSafe[i]) + "}", "Margen seguro: " + std::to_string(kSafe[i]) + "%");
+            });
+            return true;
+        }
+        if (cat == 6 && row == 0 && (by_enter || by_side)) {
+            if (!time_ctl.info.present || time_ctl.info.zones.empty()) { set_toast("No hay zonas horarias disponibles"); return true; }
+            std::vector<std::string> l;
+            int cur = 0;
+            for (size_t i = 0; i < time_ctl.info.zones.size(); ++i) {
+                l.push_back(time_ctl.info.zones[i].label);
+                if (time_ctl.info.zones[i].id == time_ctl.info.tz) cur = int(i);
+            }
+            pick_from("Zona horaria", l, cur, [&](int i) { time_ctl.set_zone(i, backup_env); });
+            return true;
+        }
+        return false;
+    };
+
     auto trigger_setting_row = [&](int cat, int row, int step_dir, bool is_enter) {
+        if (open_setting_list(cat, row, step_dir, is_enter)) return;
         confirm_forget = (cat == 4 && row == 1) ? confirm_forget : false;
         confirm_reboot = (cat == 4 && row == 5) ? confirm_reboot : false;
         confirm_poweroff = (cat == 4 && row == 6) ? confirm_poweroff : false;
@@ -2222,6 +2444,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
     auto activate_select = [&]() {
         dirty = true;
+        if (main_pop.open) { main_pop.accept(); return; }  // 0.8.5: the list takes Aceptar first
         if (osk_open) {
             std::string* buf = nullptr;
             size_t max_len = 0;
@@ -2270,7 +2493,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             return;
         }
         if (modal == ModalKind::ADV) {
-            if (adv_page && adv_page->on_accept(backup_env)) adv_close();
+            if (adv_page && adv_page->accept(backup_env)) adv_close();
             return;
         }
         if (modal == ModalKind::UPDATE) {
@@ -2361,22 +2584,11 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 else complete_setup_wizard();
             } else if (wiz_step == 3) {
                 if (wiz_btn == 0) {
-                    // Guide: one press = 5 % bigger; after 130 % it starts again at 80 %.
-                    int ns = st.ui_scale_pct >= 130 ? 80 : aegis::next_scale_pct(st.ui_scale_pct, 1);
-                    apply_ui_prefs_cmd("{\"cmd\":\"set_ui_prefs\",\"ui_scale_pct\":" + std::to_string(ns) + "}", "Escala UI: " + std::to_string(ns) + "%");
+                    open_setting_list(0, 6, 0, true);  // 0.8.5: a list of sizes, not a turn
                 } else if (wiz_btn == 1) {
-                    const char* ths[] = {"aegis", "emerald", "amber", "mono", "custom"};
-                    const int tcount = st.has_custom_theme ? 5 : 4;
-                    int ti = 0;
-                    for (int i = 0; i < tcount; ++i) if (st.ui_theme == ths[i]) { ti = i; break; }
-                    ti = (ti + 1) % tcount;
-                    apply_ui_prefs_cmd(std::string(R"({"cmd":"set_ui_prefs","theme":")") + ths[ti] + "\"}", std::string("Tema: ") + ths[ti]);
+                    open_setting_list(0, 0, 0, true);  // 0.8.5: a list of themes
                 } else if (wiz_btn == 2) {
-                    const char* oms[] = {"auto", "always", "off"};
-                    int oi = 0;
-                    for (int i = 0; i < 3; ++i) if (st.osk_mode == oms[i]) { oi = i; break; }
-                    oi = (oi + 1) % 3;
-                    apply_ui_prefs_cmd(std::string(R"({"cmd":"set_ui_prefs","osk_mode":")") + oms[oi] + "\"}", std::string("Teclado virtual: ") + oms[oi]);
+                    open_setting_list(1, 4, 0, true);  // 0.8.5: a list of keyboard modes
                 } else if (wiz_btn == 3) {
                     wiz_go(4);
                 } else if (wiz_btn == 4) {
@@ -2411,17 +2623,19 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     st = fetch_status(sock_path);
                     set_toast("Favorito actualizado");
                 } else if (multi_core && ctx_idx == 2) {
-                    const char* cores[] = {"auto", "fbneo_libretro.so", "mame2003_plus_libretro.so"};
+                    // 0.8.5: three cores: a list instead of turning through them.
                     int ci = 0;
                     if (ctx_core == "fbneo_libretro.so") ci = 1;
                     else if (ctx_core == "mame2003_plus_libretro.so") ci = 2;
-                    ci = (ci + 1) % 3;
-                    query_unix_socket(sock_path, "{\"cmd\":\"arcade_set_core\",\"system\":\"" + json_escape(ctx_sys) + "\",\"file\":\"" + json_escape(ctx_file) + "\",\"core\":\"" + cores[ci] + "\"}");
-                    st = fetch_status(sock_path);
-                    for (const auto& g : st.games) {
-                        if (g.system_key == ctx_sys && g.file_name == ctx_file) { ctx_core = g.core_name; break; }
-                    }
-                    set_toast(std::string("Nucleo: ") + (ci == 0 ? "Auto" : friendly_core(ctx_core)));
+                    pick_from("Nucleo del juego", {"Auto", "FBNeo", "MAME 2003 Plus"}, ci, [&](int i) {
+                        static const char* cores[] = {"auto", "fbneo_libretro.so", "mame2003_plus_libretro.so"};
+                        query_unix_socket(sock_path, "{\"cmd\":\"arcade_set_core\",\"system\":\"" + json_escape(ctx_sys) + "\",\"file\":\"" + json_escape(ctx_file) + "\",\"core\":\"" + cores[i] + "\"}");
+                        st = fetch_status(sock_path);
+                        for (const auto& g : st.games) {
+                            if (g.system_key == ctx_sys && g.file_name == ctx_file) { ctx_core = g.core_name; break; }
+                        }
+                        set_toast(std::string("Nucleo: ") + (i == 0 ? "Auto" : friendly_core(ctx_core)));
+                    });
                 } else if (ctx_idx == del_idx) {
                     if (!ctx_confirm_del) {
                         ctx_confirm_del = true;
@@ -2873,6 +3087,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
     auto handle_nav = [&](const std::string& dir) {
         dirty = true;
+        if (main_pop.open) { main_pop.nav(dir); return; }  // 0.8.5: while the list is open it takes every direction
         if (osk_open) {
             if (dir == "back") {
                 osk_open = false;
@@ -3241,6 +3456,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             case HZ_UPDATE:
                 update_ui.set_focus(hz.a);
                 return is_click && !update_ui.working();
+            case HZ_CHOICE:
+                if (aegis::ChoiceList* ch = active_choice()) ch->idx = std::clamp(hz.a, 0, int(ch->labels.size()) - 1);
+                return is_click;
             case HZ_ADV:
                 if (adv_page) adv_page->set_focus(hz.a);
                 return is_click && adv_page && !adv_page->busy;
@@ -3302,8 +3520,11 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             next_fit_check = std::chrono::steady_clock::now() + std::chrono::seconds(4);
             aegis::dfit::XrInfo xi;
             aegis::dfit::Fit nf = fit_display(&xi, false);
+            if (nf.ok && nf.need_fix && !nf.fix_args.empty()) {
+                std::fprintf(stderr, "aegis-ui: X screen is not the panel mode, fixing: %s\n", nf.fix_args.c_str());
+                nf = fit_display(&xi, true);
+            }
             if (nf.ok && (nf.w != width || nf.h != height)) {
-                if (nf.need_fix && !nf.fix_args.empty()) nf = fit_display(&xi, true);
                 std::fprintf(stderr, "aegis-ui: screen mode changed to %dx%d, window was %dx%d\n", nf.w, nf.h, width, height);
                 SDL_SetWindowSize(win, nf.w, nf.h);
                 SDL_SetWindowPosition(win, nf.x, nf.y);
@@ -3806,6 +4027,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             ux.power_ask = power_key.showing || key_ask == aegis::keymap::Ask::POWER;
             ux.shutting = shut_scr.on();
             ux.settings_idx = settings_idx;
+        ux.set_cat = set_cat;
+        if (aegis::ChoiceList* ch = active_choice()) { ux.choice_open = true; ux.choice_idx = ch->idx; ux.choice_count = int(ch->labels.size()); }
             write_ui_status(width, height, rinfo.name, mode, modal, st, ux);
         }
 
@@ -5111,6 +5334,12 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 aegis::advui::draw(ren, *adv_page, af, mr, m.scale, [&](SDL_Rect r, int i) {
                     hit_zones.push_back({r, HZ_ADV, i});
                 });
+                if (adv_page->pop.open) {
+                    hit_zones.clear();  // 0.8.5: the list is on top: only its rows take the mouse
+                    aegis::advui::draw_choice(ren, adv_page->pop, af, width, height, m.scale, [&](SDL_Rect r, int i) {
+                        hit_zones.push_back({r, HZ_CHOICE, i});
+                    });
+                }
             } else if (modal == ModalKind::UPDATE) {
                 aegis::updateui::Fonts uf;
                 uf.big = f_big; uf.mid = f_mid; uf.small = f_small; uf.tiny = f_tiny;
@@ -5260,6 +5489,16 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             aegis::draw_keycap_glyph(ren, f_tiny, "Y", accent, in_arcade ? "Streaming" : "Arcade", hx, hy, m.scale, &hx);
             aegis::draw_keycap_glyph(ren, f_tiny, "M", aegis::CARD_BORDER, "Menu", hx, hy, m.scale, &hx);
             aegis::draw_keycap_glyph(ren, f_tiny, "S", aegis::CARD_BORDER, "Ajustes", hx, hy, m.scale, &hx);
+        }
+
+        // 0.8.5: the drop-down list of the main settings, over the screen (the countdown and the power question stay above).
+        if (main_pop.open) {
+            aegis::advui::Fonts pf;
+            pf.big = f_big; pf.mid = f_mid; pf.small = f_small; pf.tiny = f_tiny;
+            hit_zones.clear();
+            aegis::advui::draw_choice(ren, main_pop, pf, width, height, m.scale, [&](SDL_Rect r, int i) {
+                hit_zones.push_back({r, HZ_CHOICE, i});
+            });
         }
 
         // Wave 7: "the PC turns off in N s", over everything. Any button cancels it.

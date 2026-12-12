@@ -102,19 +102,21 @@ def ensure_disk(disk_path, size="2G"):
 # ---------------------------------------------------------------- aceleracion (M-3)
 
 def _probe_whpx():
-    """True si QEMU arranca con -accel whpx. Lanza un QEMU vacio (sin VM) 3 s como maximo."""
+    """True si QEMU arranca con -accel whpx. Lanza un QEMU vacio (sin VM) 10 s como maximo.
+    0.8.5: con -machine none QEMU 11.1 se cae en el acto con whpx ("not an instance of type x86-machine") y la prueba
+    daba siempre tcg. Se prueba con q35 y 64 MB."""
     if not os.path.isfile(QEMU_EXE):
         return False
     try:
         p = subprocess.Popen(
-            [QEMU_EXE, "-machine", "none", "-accel", "whpx,kernel-irqchip=off", "-display", "none",
+            [QEMU_EXE, "-machine", "q35", "-m", "64", "-accel", "whpx,kernel-irqchip=off", "-display", "none",
              "-S", "-monitor", "none", "-serial", "none"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
     except OSError:
         return False
     try:
-        p.wait(timeout=3)
+        p.wait(timeout=10)
         return False  # salio solo: whpx no se pudo iniciar
     except subprocess.TimeoutExpired:
         p.kill()
@@ -272,7 +274,12 @@ def run_vm(initrd_path, disk_path, http_root, append, gui=False, extra_raw_disk=
         "-device", "e1000,netdev=net0",
         "-audiodev", "dsound,id=snd0",
         "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
-        "-vga", vga or os.environ.get("AEGIS_QEMU_VGA") or ("std" if uefi_disk else "vmware"),  # 0.8.3: AEGIS_QEMU_VGA=virtio|std|vmware tests the video drivers
+        # 0.8.5: AEGIS_QEMU_VGADEV=1366x768 pone una VGA con esa resolucion (EDID) para probar paneles distintos
+        # "virtio:1366x768" usa virtio-vga (la VGA normal solo admite anchos multiplo de 8: 1366 sale torcido)
+        *(["-vga", "none", "-device", "%s,edid=on,xres=%s,yres=%s" % (("virtio-vga" if os.environ["AEGIS_QEMU_VGADEV"].startswith("virtio:") else "VGA"),
+                                                                   *os.environ["AEGIS_QEMU_VGADEV"].replace("virtio:", "").split("x"))]
+          if os.environ.get("AEGIS_QEMU_VGADEV") else
+          ["-vga", vga or os.environ.get("AEGIS_QEMU_VGA") or ("std" if uefi_disk else "vmware")]),  # 0.8.3: AEGIS_QEMU_VGA=virtio|std|vmware tests the video drivers
         "-serial", f"tcp:127.0.0.1:{SERIAL_PORT},server,nowait",
         "-monitor", f"tcp:127.0.0.1:{MON_PORT},server,nowait",
         "-display", "gtk,zoom-to-fit=on" if gui else "none",

@@ -3,6 +3,14 @@
 Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
 quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
 
+## 0.8.5
+
+- **La TV ya no queda en una esquina de la pantalla:** la ventana usa el modo real que muestra el panel (lo que dice `xrandr` de la salida activa), no el tamaño virtual de X. Si X es mas grande que el panel (tamano virtual, panning), se achica al panel al arrancar y cada 4 segundos. En un notebook ya no se fuerza `1280x720` al arrancar (solo en maquina virtual).
+- Los menus caben siempre en pantallas chicas: la escala minima ya no empuja el pie de los menus fuera de la pantalla.
+- La tecla de encendido sigue apagando el equipo aunque la TV se vea mal (aegisd la lee solo).
+- **Listas desplegables:** todo ajuste con 3 o mas valores abre una lista (Arriba/Abajo elige, Aceptar confirma, Atras cancela, el valor actual lleva `*`). Resolucion sale de los modos reales de la pantalla, con "Automatico (recomendado)" arriba. Los de 2 valores (SI/NO) siguen alternando. Inventario completo en `docs/handover/pantalla_085.md`.
+- Diagnostico USB: el registro de la TV trae una linea `aegis-ui display:` con el modo de X, la ventana, el renderer y la escala.
+
 ## 0.8.4
 
 - **Escaneo USB que reconoce, no que adivina por el nombre de la carpeta:** `Reescanear ROMs y BIOS` y la importacion al enchufar recorren todo el pendrive (hasta 8 niveles; saltan carpetas ocultas, `System Volume Information` y `DISTROS`).

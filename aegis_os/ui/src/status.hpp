@@ -220,6 +220,7 @@ struct DisplayOutputItem {
     bool primary = false;
     bool active = false;
     std::string mode;                // current resolution, "1920x1080"
+    std::string preferred;           // the mode the panel itself prefers (xrandr "+"), "" when unknown
     std::vector<std::string> modes;  // resolutions the screen offers
 };
 
@@ -1423,6 +1424,7 @@ inline DisplayState parse_display(const std::string& json) {
         for (const auto& mo : detail::split_objects(detail::extract_slice(oo, "modes", '[', ']'))) {
             std::string sz = detail::extract_str(mo, "size", "");
             if (!sz.empty()) o.modes.push_back(sz);
+            if (!sz.empty() && detail::extract_bool(mo, "preferred", false) && o.preferred.empty()) o.preferred = sz;
         }
         if (!o.name.empty()) ds.outputs.push_back(o);
     }

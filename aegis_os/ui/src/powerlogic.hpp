@@ -81,6 +81,29 @@ public:
 
     void on_step(int d, Env& e) override { change(d, e); }
 
+    // 0.8.5: idle time and energy profile have 3 or more values: they open a list.
+    bool open_choices(Env& e) override {
+        if (busy) return false;
+        Row r = row_at(foc);
+        if (r == Row::IDLE) {
+            const std::vector<int> c{0, 30, 60, 120, 240};
+            std::vector<std::string> l;
+            int cur = 0;
+            for (size_t k = 0; k < c.size(); ++k) { l.push_back(idle_label(c[k])); if (c[k] == idle) cur = int(k); }
+            pop.show("Apagar el equipo sin uso", l, cur, [this, &e, c](int i) { push("idle_off_min", std::to_string(c[size_t(i)]), e); });
+            return true;
+        }
+        if (r == Row::PROFILE && profile_choices().size() >= 3) {
+            auto ch = profile_choices();
+            std::vector<std::string> l;
+            int cur = 0;
+            for (size_t k = 0; k < ch.size(); ++k) { l.push_back(profile_label(ch[k])); if (ch[k] == profile) cur = int(k); }
+            pop.show("Perfil de energia", l, cur, [this, &e, ch](int i) { push("profile", "\"" + ch[size_t(i)] + "\"", e); });
+            return true;
+        }
+        return false;
+    }
+
     bool on_accept(Env& e) override {
         if (row_at(foc) == Row::BACK) return true;
         change(1, e);
@@ -142,6 +165,10 @@ private:
         } else {
             return;
         }
+        push(key, val, e);
+    }
+
+    void push(const std::string& key, const std::string& val, Env& e) {
         send(e, "{\"cmd\":\"power_set\",\"key\":\"" + key + "\",\"value\":" + val + "}", [this, &e](const std::string& raw) {
             if (raw.empty()) { say(e, "El sistema no responde"); return; }
             if (!reply_ok(raw)) { say(e, error_text(reply_error(raw))); return; }

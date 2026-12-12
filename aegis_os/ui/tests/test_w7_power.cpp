@@ -37,24 +37,24 @@ static void test_page_changes() {
     p.start(f.env, 0, "", false);
     f.answer(kCapsAll);
     // right on "idle": Nunca -> 30 min
-    p.on_dir("right", f.env);
+    p.on_step(1, f.env);
     assert(f.last() == R"({"cmd":"power_set","key":"idle_off_min","value":30})");
     f.answer(R"({"ok":true,"cmd":"power_set","power":{"idle_off_min":30,"profile":"","wol":false}})");
     assert(p.idle == 30 && p.items()[0].value == "30 min");
-    p.on_dir("left", f.env);  // back to Nunca (the daemon will say so)
+    p.on_step(-1, f.env);  // back to Nunca (the daemon will say so)
     assert(f.last().find("\"value\":0") != std::string::npos);
     f.answer(R"({"ok":true,"power":{"idle_off_min":0,"profile":"","wol":false}})");
-    p.on_dir("left", f.env);  // wraps to 4 hours
+    p.on_step(-1, f.env);  // wraps to 4 hours
     assert(f.last().find("\"value\":240") != std::string::npos);
     f.answer(R"({"ok":true,"power":{"idle_off_min":240,"profile":"","wol":false}})");
     assert(p.items()[0].value == "4 horas");
     // profile
     p.set_focus(1);
-    p.on_dir("right", f.env);
+    p.on_step(1, f.env);
     assert(f.last() == R"({"cmd":"power_set","key":"profile","value":"saver"})");
     f.answer(R"({"ok":false,"error":"no_governor"})");
     assert(f.toast == "Este equipo no tiene ese perfil" && p.profile.empty());  // a refused change is not shown
-    p.on_dir("right", f.env);
+    p.on_step(1, f.env);
     f.answer(R"({"ok":true,"power":{"idle_off_min":240,"profile":"saver","wol":false}})");
     assert(p.items()[1].value == "Ahorro");
     // wake on lan toggles with Aceptar
