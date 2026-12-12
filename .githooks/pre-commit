@@ -1,0 +1,10 @@
+#!/bin/sh
+# Candado legal: revisa lo preparado (git add). Ver docs/PUBLICAR.md.
+root=$(git rev-parse --show-toplevel) || exit 1
+for py in python3 python py; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c "import sys" >/dev/null 2>&1; then
+    exec "$py" "$root/tools_ci/legal_check.py" --staged
+  fi
+done
+echo "Candado legal: no encuentro Python (python3/python/py). Instalalo; se bloquea por seguridad." >&2
+exit 1

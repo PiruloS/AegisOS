@@ -1,0 +1,17 @@
+{
+  "name": "Nord Polar",
+  "description": "Azul hielo calmado, inspirado en la paleta Nord. Bajo brillo para noches largas.",
+  "config": {
+    "custom_theme": {
+      "name": "Nord Polar",
+      "bg_top": "#2e3440",
+      "bg_bottom": "#1f232b",
+      "primary": "#88c0d0",
+      "arcade": "#a3be8c",
+      "card_bg": "#2b303be6",
+      "panel_bg": "#262a33d6",
+      "pill_bg": "#2e3440ea",
+      "border": "#4c566ad7"
+    }
+  }
+}

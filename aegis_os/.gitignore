@@ -1,0 +1,22 @@
+# Build outputs & images
+*.iso
+*.img
+*.img.gz
+*.tcz
+*.md5.txt
+*.exe
+/aegisd
+/aegis-ui
+aegis_build_out/
+build_out/
+dist/
+
+# Logs, local state & caches
+*.log
+*.sock
+state.json
+goplus_session.json
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

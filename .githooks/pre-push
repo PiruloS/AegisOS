@@ -1,0 +1,11 @@
+#!/bin/sh
+# Candado legal: revisa los commits nuevos que se van a subir. Ver docs/PUBLICAR.md.
+# Git entrega por stdin las lineas "ref_local sha_local ref_remota sha_remota".
+root=$(git rev-parse --show-toplevel) || exit 1
+for py in python3 python py; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c "import sys" >/dev/null 2>&1; then
+    exec "$py" "$root/tools_ci/legal_check.py" --push
+  fi
+done
+echo "Candado legal: no encuentro Python (python3/python/py). Instalalo; se bloquea por seguridad." >&2
+exit 1

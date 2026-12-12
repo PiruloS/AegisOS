@@ -1,0 +1,69 @@
+﻿# Raíz: solo se versiona aegis_os, remote_app, docs, README y scripts chicos de vm.
+/.gocache/
+/.gocache_rev/
+/.tmp_iso/
+/backup_pendrive/
+/archivo/
+/main.cpp
+
+# remote_app: sin salidas
+/remote_app/out/
+/remote_app/build/
+
+# vm: solo scripts chicos
+/vm/*
+!/vm/README_VM.txt
+!/vm/start_tinycore.bat
+
+# Imágenes, salidas, paquetes
+*.iso
+*.img
+*.qcow2
+*.gz
+*.tcz
+*.apk.bak*
+*.bak-*
+aegis_*_out/
+phase0/
+staging/
+downloads/
+qemu/
+boot/
+!/aegis_os/assets/AegisRemote.apk
+
+# Otra app / extras
+/aegis_os/extras/nuvio-tcl/
+
+# ROMs y BIOS
+arcade_samples*
+*.zip
+
+# Claves y secretos
+*.jks
+*.keystore
+*.pem
+*.key
+.env
+.env.*
+
+# Copias sueltas
+*.go.[0-9]*
+
+# Varios
+__pycache__/
+*.pyc
+*.log
+
+# Oleada 1
+/.tmp_go/
+/i18n.hpp
+
+# Oleada 7 D: claves de firma (privadas)
+/keys/
+
+# Candado legal: nada de esto se sube (ver docs/PUBLICAR.md)
+/tools/
+/recuperacion/
+/entrega/
+/keys/
+*.env

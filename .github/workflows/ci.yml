@@ -1,0 +1,91 @@
+name: CI
+
+# Raiz del repo = la carpeta del proyecto. El proyecto vive en aegis_os/ (por eso working-directory).
+# No hay humo de QEMU aqui: los runners de GitHub no traen KVM y bajo TCG la ISO tarda mas de 10 min.
+# El humo (smoke-boot, e2e-install, smoke-cores) corre en la VM local: ver docs/handover/w2_build.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+defaults:
+  run:
+    working-directory: aegis_os
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: aegis_os/go.mod
+          cache: false
+      - name: gofmt (only files this project owns must stay formatted)
+        run: test -z "$(gofmt -l internal/diag internal/state internal/installer)"
+      - name: vet (Linux target, like the device)
+        run: go vet ./...
+      - name: tests
+        run: go test -count=1 ./...
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2 headers
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev
+      - name: Parser tests (no SDL needed)
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Iui/src ui/tests/test_layout.cpp -o /tmp/test_layout
+          /tmp/test_layout
+      - name: Compile the TV interface (warnings are errors)
+        run: g++ -std=c++17 -O2 -Wall -Wextra -Werror $(sdl2-config --cflags) ui/src/main.cpp -o /tmp/aegis-ui $(sdl2-config --libs) -lSDL2_image -lSDL2_ttf -lpthread
+
+  packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Packaging tests
+        run: python -m unittest discover -s tests -v
+      - name: Boot scripts have valid shell syntax
+        run: |
+          python -c "import sys; sys.path.insert(0,'build'); from aegis_build import cpio; open('/tmp/boot.sh','w').write(cpio.BOOTLOCAL_SH); open('/tmp/sup.sh','w').write(cpio.SUPERVISE_SH)"
+          sh -n /tmp/boot.sh
+          sh -n /tmp/sup.sh
+      - name: Guest scripts (pack, iso, image, e2e) have valid shell syntax
+        run: |
+          python - <<'EOF'
+          import sys
+          sys.path.insert(0, "build")
+          import aegisctl
+          from aegis_build import e2e
+          scripts = {
+              "pack": aegisctl.pack_guest_script(False),
+              "image": aegisctl.IMAGE_GUEST_SCRIPT,
+              "iso": aegisctl.ISO_GUEST_SCRIPT,
+              "prep": aegisctl._harden_guest_script(e2e.PREP_SCRIPT),
+              "verify": e2e.VERIFY_SCRIPT.replace("__DEV__", "/dev/sdb"),
+          }
+          for name, text in scripts.items():
+              open(f"/tmp/guest_{name}.sh", "w").write(text)
+          EOF
+          for f in /tmp/guest_*.sh; do sh -n "$f"; done
+
+  legal:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Candado legal (lista blanca, BIOS/ROMs, secretos) sobre todo el arbol
+        run: python tools_ci/legal_check.py --tree
+      - name: Pruebas del candado
+        run: python -m unittest discover -s tools_ci -v

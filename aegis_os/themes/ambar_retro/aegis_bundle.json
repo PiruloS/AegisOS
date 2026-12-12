@@ -1,0 +1,17 @@
+{
+  "name": "Ambar Retro",
+  "description": "Monitor de fosforo ambar de los 80: negro calido y naranja suave.",
+  "config": {
+    "custom_theme": {
+      "name": "Ambar Retro",
+      "bg_top": "#14100a",
+      "bg_bottom": "#0a0805",
+      "primary": "#ffb347",
+      "arcade": "#ffd27f",
+      "card_bg": "#1c160ee6",
+      "panel_bg": "#17120cd6",
+      "pill_bg": "#201910ea",
+      "border": "#5a4428d7"
+    }
+  }
+}
