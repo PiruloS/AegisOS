@@ -66,8 +66,10 @@ def http(path, data=None, timeout=10):
         return code, raw.decode("utf-8", "replace")
 
 
-def tv_drawn(stats, min_nonblack=0.10, min_colors=48):
+def tv_drawn(stats, min_nonblack=0.04, min_colors=48):
     # El asistente inicial (Oleada 5) oscurece el fondo: medido 18 % no negro y 101 colores; la consola da 1 % y 4.
+    # 0.9.0: el primer arranque abre "Ajustar a la pantalla" (fondo casi negro, marco y texto): 5,3 % y 65-70 colores
+    # en 1024x768, 1366x768 y 1920x1080. El tope baja a 4 %; los colores siguen separando la consola (4) de la TV.
     """True si la captura parece la TV dibujada y no la consola de arranque (casi negra y con pocos colores)."""
     _w, _h, nonblack, colors = stats
     return nonblack >= min_nonblack and colors >= min_colors

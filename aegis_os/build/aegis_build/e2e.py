@@ -324,6 +324,12 @@ def _install_on(ctx, vm, dev, label, shots):
     devs = [d["device"] for d in disks]
     info["disks_offered"] = devs
     info["boot_dev"] = ((obj.get("install") or {}).get("boot_dev") if isinstance(obj, dict) else None)
+    if dev == "auto":
+        # 0.9.0: con whpx QEMU puede numerar al reves (ISO = sdb, destino = sda). El destino es el unico disco que no es
+        # el de arranque; el instalador no debe ofrecer el de arranque (se comprueba abajo).
+        others = [d for d in devs if d != info["boot_dev"]]
+        dev = others[0] if len(others) == 1 else "/dev/sdb"
+        info["target_dev"] = dev
     if dev not in devs:
         bad.append(f"el instalador no ofrece {dev}: {devs}")
         return bad, info
@@ -396,7 +402,7 @@ def case_install(ctx, case, title, bios):
                 bad.append(f"la ISO en {tag.upper()} no llego a HTTP 200 y TV (http={boot['http_s']}, tv={boot['tv_s']})")
                 info["aegisd_log"] = "(sin shell)"
             else:
-                b, i = _install_on(ctx, vm, "/dev/sdb", case, shots)
+                b, i = _install_on(ctx, vm, "auto", case, shots)
                 bad += b
                 info.update(i)
         if not bad:
