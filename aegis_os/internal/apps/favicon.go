@@ -40,8 +40,11 @@ const BraveExtensionsPolicy = `{
   "BraveRewardsDisabled": true,
   "BraveWalletDisabled": true,
   "BraveVPNDisabled": true,
+  "BraveNewsDisabled": true,
   "BraveAIChatEnabled": false,
   "ClipboardAllowedForUrls": [],
+  "AudioCaptureAllowedUrls": [],
+  "VideoCaptureAllowed": false,
   "MetricsReportingEnabled": false,
   "DefaultBrowserSettingEnabled": false,
   "PasswordManagerEnabled": false,
@@ -54,22 +57,33 @@ const BraveExtensionsPolicy = `{
 
 // BravePolicyFor returns the policy with the clipboard open ONLY for the origin of the app that is being launched
 // (review 0.9.0 M-1: it used to be every http and https site). An empty or odd URL leaves the clipboard closed.
-func BravePolicyFor(appURL string) string {
+func BravePolicyFor(appURL string) string { return bravePolicy(appURL, true) }
+
+// bravePolicy builds the policy. allowMic false keeps the microphone on "ask" (the open "browser" app can go to any site).
+func bravePolicy(appURL string, allowMic bool) string {
 	list := "[]"
 	if u, err := url.Parse(strings.TrimSpace(appURL)); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
 		if b, err := json.Marshal([]string{u.Scheme + "://" + u.Host}); err == nil {
 			list = string(b)
 		}
 	}
-	return strings.Replace(BraveExtensionsPolicy, `"ClipboardAllowedForUrls": []`, `"ClipboardAllowedForUrls": `+list, 1)
+	p := strings.Replace(BraveExtensionsPolicy, `"ClipboardAllowedForUrls": []`, `"ClipboardAllowedForUrls": `+list, 1)
+	// 0.9.1: the microphone is allowed without a prompt only for this same origin; the camera is never allowed.
+	if !allowMic {
+		return p
+	}
+	return strings.Replace(p, `"AudioCaptureAllowedUrls": []`, `"AudioCaptureAllowedUrls": `+list, 1)
 }
 
 // EnsureBravePolicies writes managed extension policies when /etc/brave/policies/managed is writable.
 // appURL is the app being launched (clipboard origin); "" keeps the clipboard closed.
-func EnsureBravePolicies(appURL string) {
+func EnsureBravePolicies(appURL string) { EnsureBravePoliciesFor(appURL, true) }
+
+// EnsureBravePoliciesFor is the same; allowMic false leaves the microphone prompt for sites the user opens freely.
+func EnsureBravePoliciesFor(appURL string, allowMic bool) {
 	dir := "/etc/brave/policies/managed"
 	if err := os.MkdirAll(dir, 0o755); err == nil {
-		_ = os.WriteFile(filepath.Join(dir, "aegis_extensions.json"), []byte(BravePolicyFor(appURL)), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "aegis_extensions.json"), []byte(bravePolicy(appURL, allowMic)), 0o644)
 	}
 }
 

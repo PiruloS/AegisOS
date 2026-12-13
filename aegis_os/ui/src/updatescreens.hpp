@@ -36,7 +36,7 @@ inline void draw(SDL_Renderer* ren, const Ctl& c, const Fonts& f, SDL_Rect mr, d
         blit_text(ren, f.small, ln.text, col, mx, my, false, {}, w);
         my += px(30);
     }
-    if (c.view == Ctl::View::WORK || c.view == Ctl::View::NETDL) {
+    if (c.view == Ctl::View::WORK || c.view == Ctl::View::NETDL || c.view == Ctl::View::ISOWORK) {
         SDL_Rect bar{mx, my + px(6), w, px(18)};
         blit_rounded_box(ren, bar, px(9), PILL_BG, CARD_BORDER, 1, false);
         int fw = std::max(px(18), (bar.w * c.percent()) / 100);

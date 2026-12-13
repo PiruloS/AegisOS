@@ -1,4 +1,4 @@
-// Command aegisd runs Aegis OS background state, remote control, and uinput service.
+﻿// Command aegisd runs Aegis OS background state, remote control, and uinput service.
 package main
 
 import (
@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	Version = "0.9.0"
+	Version = "0.9.1"
 	Phase   = 7
 )
 
@@ -130,6 +130,8 @@ type StatusResponse struct {
 	Backups []state.BackupInfo `json:"backups,omitempty"`
 	// Update (wave 4b): the update_* commands carry an UpdateView; status carries a small updateSummary.
 	Update any `json:"update,omitempty"`
+	// UpdateAuto (0.9.1): result of the check at power-on (newer Release?) and whether the automatic check is on.
+	UpdateAuto *AutoView `json:"update_auto,omitempty"`
 	// USBSummary is the one line of arcade_usb_import: how many BIOS and ROMs the scan found, and where (0.8.4).
 	USBSummary string `json:"usb_summary,omitempty"`
 }
@@ -245,6 +247,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		Enabled      *bool    `json:"enabled"`
 		Device       string   `json:"device"`
 		CopyArcade   *bool    `json:"copy_arcade"`
+		ConfirmWipe  string   `json:"confirm_wipe"`
 		Visible      *bool    `json:"visible"` // cursor_state (R4-c M-3)
 		CursorMode   string   `json:"cursor_mode"`
 		CursorSpeed  int      `json:"cursor_speed"`
@@ -356,6 +359,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		resp := StatusResponse{
 			SafeMode:       &sm,
 			Update:         updSummary(),
+			UpdateAuto:     autoUpdateView(),
 			Access:         &acc,
 			OK:             true,
 			Cmd:            "status",
@@ -625,7 +629,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		if req.CopyArcade != nil {
 			copyArc = *req.CopyArcade
 		}
-		is, err := instSvc.StartInstall(req.Device, copyArc)
+		is, err := instSvc.StartInstallConfirmed(req.Device, copyArc, req.ConfirmWipe)
 		resp := StatusResponse{OK: err == nil, Cmd: req.Cmd, Version: Version, Phase: Phase, Install: &is}
 		if err != nil {
 			resp.Error = err.Error()
@@ -1040,6 +1044,8 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		return updateCommand(req.Cmd, req.Path, req.DryRun)
 	case "retro_prefs_get", "retro_pref_set", "retro_prefs_reset", "retro_caps", "remap_save", "remap_clear":
 		return retroCommand(line, statePath, arcLauncher) // wave 7, retro_cmds.go
+	case "audio_sources", "audio_source_set", "audio_input_volume", "audio_input_mute", "audio_input_test":
+		return audioCommand(line, statePath, hwSvc) // 0.9.1, audio_cmds.go
 	case "hw_bt_forget", "hw_wifi_saved", "hw_wifi_forget", "hw_net_info", "hw_net_test", "hw_audio_mute", "hw_audio_test",
 		"sys_about", "sys_storage", "sys_usb_eject", "sys_logs", "sys_reset_settings", "sys_time_get", "sys_time_set", "sys_time_sync":
 		return sysCommand(line, statePath, hwSvc, arcRepo, arcLauncher) // wave 7 C, sys_cmds.go
@@ -1060,6 +1066,10 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: err.Error()})
 		}
 		return marshalLine(StatusResponse{OK: true, Cmd: req.Cmd, Version: Version, Phase: Phase})
+	case "update_auto_get", "update_auto_set":
+		return updateAutoCommand(line) // 0.9.1, update_auto.go
+	case "update_iso_probe", "update_iso_scan", "update_iso_check", "update_iso_apply", "update_iso_status":
+		return isoCommand(line) // 0.9.1, iso_cmds.go
 	case "update_net_check", "update_net_download", "update_net_cancel", "update_net_status", "update_source_set", "update_pkg_sig":
 		return updateNetCommand(line) // wave 7 D, update_net_cmds.go
 	case "drivers_scan", "drivers_install", "drivers_status", "drivers_nvidia_info", "drivers_nvidia_install":
@@ -1162,6 +1172,7 @@ func runServe(sockPath, statePath string) error {
 	instSvc.Version = Version
 	stopUpdate := startUpdateWatcher()
 	defer close(stopUpdate)
+	startAutoUpdateCheck() // 0.9.1: ask GitHub once (no download)
 	go hwSvc.AutoDetectAndInstall()
 	go hwSvc.ApplySavedAudio(statePath)
 	go hwSvc.ApplySavedDisplay(statePath)

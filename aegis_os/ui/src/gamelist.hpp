@@ -12,13 +12,23 @@
 namespace aegis {
 namespace glist {
 
-enum class Order { DEFAULT, AZ, RECENT };
-enum class Filter { ALL, FAVORITES, NO_COVER };
+enum class Order { DEFAULT, AZ, RECENT, PLAYERS };          // 0.9.1: PLAYERS = most players first, then A-Z, unknown last
+enum class Filter { ALL, FAVORITES, NO_COVER, MULTI };      // 0.9.1: MULTI = known 2 or more players
 
-inline const char* order_label(Order o) { return o == Order::AZ ? "A-Z" : o == Order::RECENT ? "Reciente" : "Original"; }
-inline const char* filter_label(Filter f) { return f == Filter::FAVORITES ? "Favoritos" : f == Filter::NO_COVER ? "Sin caratula" : "Todos"; }
-inline Order next_order(Order o) { return o == Order::DEFAULT ? Order::AZ : o == Order::AZ ? Order::RECENT : Order::DEFAULT; }
-inline Filter next_filter(Filter f) { return f == Filter::ALL ? Filter::FAVORITES : f == Filter::FAVORITES ? Filter::NO_COVER : Filter::ALL; }
+inline const char* order_label(Order o) { return o == Order::AZ ? "A-Z" : o == Order::RECENT ? "Reciente" : o == Order::PLAYERS ? "Jugadores" : "Original"; }
+inline const char* filter_label(Filter f) { return f == Filter::FAVORITES ? "Favoritos" : f == Filter::NO_COVER ? "Sin caratula" : f == Filter::MULTI ? "Solo multijugador" : "Todos"; }
+inline Order next_order(Order o) { return o == Order::DEFAULT ? Order::AZ : o == Order::AZ ? Order::RECENT : o == Order::RECENT ? Order::PLAYERS : Order::DEFAULT; }
+inline Filter next_filter(Filter f) { return f == Filter::ALL ? Filter::FAVORITES : f == Filter::FAVORITES ? Filter::NO_COVER : f == Filter::NO_COVER ? Filter::MULTI : Filter::ALL; }
+
+// Short badge of a tile: "2 J" (shown only when the count is known). Literals so the i18n test finds them.
+inline const char* players_badge(const ArcadeGameItem& g) {
+    if (!g.players_known) return "";
+    switch (g.players) { case 1: return "1 J"; case 2: return "2 J"; case 3: return "3 J"; default: return "4 J"; }
+}
+// Line of the game sheet: "Jugadores: 2" or "Jugadores: sin datos".
+inline std::string players_line(const ArcadeGameItem& g) {
+    return g.players_known ? "Jugadores: " + std::to_string(g.players) : std::string("Jugadores: sin datos");
+}
 
 // Lower case, without accents (Latin-1 letters), so "Ñandú" sorts and matches as "nandu".
 inline std::string fold(const std::string& s) {
@@ -55,7 +65,16 @@ inline std::vector<ArcadeGameItem> apply(const std::vector<ArcadeGameItem>& in, 
     for (const auto& g : in) {
         if (f == Filter::FAVORITES && !g.favorite) continue;
         if (f == Filter::NO_COVER && g.has_cover) continue;
+        if (f == Filter::MULTI && !(g.players_known && g.players >= 2)) continue;
         out.push_back(g);
+    }
+    if (o == Order::PLAYERS) {
+        std::stable_sort(out.begin(), out.end(), [](const ArcadeGameItem& a, const ArcadeGameItem& b) {
+            if (a.players_known != b.players_known) return a.players_known;
+            if (a.players != b.players) return a.players > b.players;
+            return fold(a.title) < fold(b.title);
+        });
+        return out;
     }
     if (o == Order::AZ) {
         std::stable_sort(out.begin(), out.end(), [](const ArcadeGameItem& a, const ArcadeGameItem& b) { return fold(a.title) < fold(b.title); });

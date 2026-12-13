@@ -96,7 +96,7 @@ private:
         for (const auto& g : all) {
             mix(g.title.size() | (g.cover_path.size() << 12) | (g.system_key.size() << 24) | (g.favorite ? 1ULL << 40 : 0ULL) |
                 (g.has_cover ? 1ULL << 41 : 0ULL) | (g.file_name.size() << 42) | (g.rom_path.size() << 50));
-            mix(g.missing_bios ? 1ULL : 0ULL);
+            mix((g.missing_bios ? 1ULL : 0ULL) | (g.players_known ? 2ULL : 0ULL) | (static_cast<unsigned long long>(g.players) << 2));
             if (!g.cover_path.empty()) mix(static_cast<unsigned char>(g.cover_path.back()));
             if (!g.title.empty()) mix(static_cast<unsigned char>(g.title.front()) | (static_cast<unsigned char>(g.title.back()) << 8));
         }

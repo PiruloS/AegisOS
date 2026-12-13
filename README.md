@@ -5,7 +5,7 @@ Se maneja con un mando, con el celular o con un teclado. Corre desde un pendrive
 
 > **Beta, acceso anticipado: AegisOS está en desarrollo. Puede fallar y cambiar de una versión a otra. Probado en máquina virtual y en pocos equipos reales.**
 
-**Versión: 0.9.0 (Beta).**
+**Versión: 0.9.1 (Beta).**
 Lo nuevo no se probó en un equipo real. Ver [CHANGELOG](aegis_os/CHANGELOG.md) y
 [equipos probados](aegis_os/docs/COMPATIBILIDAD.md).
 

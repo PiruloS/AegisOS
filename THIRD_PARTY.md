@@ -45,6 +45,7 @@ Los nucleos viven en https://github.com/libretro (cada uno en su repositorio).
 | `aegis_os/assets/font.ttf` | Montserrat Regular | SIL Open Font License 1.1 |
 | `aegis_os/assets/font_bold.ttf` | Baloo 2 Bold | SIL Open Font License 1.1 |
 | `aegis_os/assets/gamecontrollerdb.txt` | SDL_GameControllerDB (base de mandos). Aviso en `aegis_os/assets/gamecontrollerdb.LICENSE.txt` | zlib |
+| `aegis_os/internal/arcade/players_db.bin.gz` | Indice de jugadores por juego (solo numeros y huellas de nombres, sin ROMs). Datos adaptados de libretro-database `metadat/maxusers` (c) los colaboradores de libretro, y del listado MAME 2003-Plus alojado en `metadat/mame`. Se generan con `cmd/mkplayersdb`. Cambios: los nombres se reducen a una huella de 24 bits. | CC BY-SA 4.0 ([texto](https://creativecommons.org/licenses/by-sa/4.0/), origen https://github.com/libretro/libretro-database). Los datos adaptados siguen bajo CC BY-SA 4.0; es compatible en un solo sentido con GPL-3.0. |
 | `aegis_os/assets/AegisRemote.apk` | App del celular, compilada desde `remote_app/` | la de AegisOS (GPL-3.0) |
 
 ## Lo que NO se reparte

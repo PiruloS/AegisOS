@@ -69,6 +69,9 @@ class LegalCheck(unittest.TestCase):
         self.ok("tools_ci/legal_check.py", "print(1)\n")
         self.ok("aegis_os/assets/AegisRemote.apk", b"PK\0\0" + b"a" * (6 * 1024 * 1024))
         self.ok("aegis_os/internal/arcade/neogeo.go", "package arcade\n")
+        self.ok("aegis_os/internal/arcade/players_db.bin.gz", b"\x1f\x8b\0\0" + b"a" * 1024)
+        self.blocked("aegis_os/internal/arcade/otro.bin.gz", b"\x1f\x8b\0\0" + b"a" * 1024)
+        self.blocked("aegis_os/internal/arcade/players_db.bin.gz", b"\x1f\x8b\0\0" + b"a" * (6 * 1024 * 1024))
 
     def test_lista_blanca(self):
         for p in ("docs/handover/x.md", "docs/BIG_UPDATE_PLAN.md", "entrega/a.txt", "vm/a.bat",

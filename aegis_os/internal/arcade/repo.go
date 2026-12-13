@@ -325,6 +325,11 @@ func (r *Repository) scanDisk(roots []string) []GameEntry {
 					metaPlayers = m.Players
 				}
 				players, playersKnown := resolvePlayers(metaPlayers, gamelist, ent.Name())
+				if !playersKnown { // 0.9.1: built-in index (libretro maxusers / MAME)
+					if n := LookupPlayers(spec.Key, ent.Name()); n > 0 {
+						players, playersKnown = n, true
+					}
+				}
 				cover := coverSet.find(stem)
 				backdrop := backSet.find(stem)
 				ovr := ""

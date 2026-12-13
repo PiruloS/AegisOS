@@ -27,6 +27,14 @@ APK_EXCEPTION = "aegis_os/assets/aegisremote.apk"
 
 # Archivos grandes permitidos (ruta en minusculas).
 BIG_FILE_WHITELIST = {APK_EXCEPTION}
+
+# 0.9.1: datos propios que el programa embebe (go:embed; sin ellos el repositorio no compila). Nombres, indice y jugadores (libretro-database,
+# CC BY-SA 4.0, atribucion en THIRD_PARTY.md); no hay ROMs ni BIOS. Sin este archivo el repositorio no compila.
+EMBED_EXCEPTIONS = {
+    "aegis_os/internal/arcade/players_db.bin.gz",
+    "aegis_os/internal/arcade/arcade_names.tsv.gz",
+    "aegis_os/internal/arcade/covers_index.json.gz",
+}
 BIG_LIMIT = 5 * 1024 * 1024
 
 # ---- BIOS / ROMs ---------------------------------------------------------------
@@ -183,7 +191,9 @@ def check_path(path, sha):
     if ".." in segs:
         why.append("ruta con '..'")
     if low == APK_EXCEPTION:
-        return why  # unica excepcion: el APK (pasa BIOS/ROM/tamano/lista blanca)
+        return why  # el APK (pasa BIOS/ROM/tamano/lista blanca)
+    if low in EMBED_EXCEPTIONS:
+        return why + ([] if size <= BIG_LIMIT else ["archivo grande (limite 5 MB)"])
 
     if not whitelisted(low):
         why.append("ruta fuera de la lista blanca (solo se sube aegis_os/, remote_app/, .github/, "

@@ -1,4 +1,4 @@
-﻿# Raíz: solo se versiona aegis_os, remote_app, docs, README y scripts chicos de vm.
+# Raíz: solo se versiona aegis_os, remote_app, docs, README y scripts chicos de vm.
 /.gocache/
 /.gocache_rev/
 /.tmp_iso/
@@ -30,6 +30,9 @@ downloads/
 qemu/
 boot/
 !/aegis_os/assets/AegisRemote.apk
+!/aegis_os/internal/arcade/players_db.bin.gz
+!/aegis_os/internal/arcade/arcade_names.tsv.gz
+!/aegis_os/internal/arcade/covers_index.json.gz
 
 # Otra app / extras
 /aegis_os/extras/

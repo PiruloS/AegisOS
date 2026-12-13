@@ -317,7 +317,7 @@ func (l *Launcher) launchApp(id, overrideURL, statePath string, switchHDMI720p b
 	if targetURL == "" {
 		targetURL = app.URL
 	}
-	EnsureBravePolicies(targetURL)
+	EnsureBravePoliciesFor(targetURL, app.Kind != "browser") // 0.9.1: microphone only for installed web apps
 
 	// Youtube URL directo -> intentar yt-dlp + mpv nativo
 	if app.Kind == "youtube" && overrideURL != "" && strings.Contains(strings.ToLower(overrideURL), "watch") {

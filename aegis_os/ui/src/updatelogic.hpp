@@ -10,6 +10,7 @@
 // polls update_status, so the drawing thread never waits (calls go through Env::post, the background lane).
 
 #include "backuplogic.hpp"
+#include "isoupdate.hpp"
 
 namespace aegis {
 namespace updateui {
@@ -191,7 +192,7 @@ inline backupui::Why why_text(const std::string& code) {
 
 class Ctl {
 public:
-    enum class View { MENU, PICK, WORK, CONFIRM, REBOOT, RESULT, FAILED, NET, NETDL };
+    enum class View { MENU, PICK, WORK, CONFIRM, REBOOT, RESULT, FAILED, NET, NETDL, ISOCHK, ISOASK, ISOWORK };
 
     View view = View::MENU;
     int foc = 0;
@@ -203,11 +204,20 @@ public:
     std::vector<Line> result;
     bool busy = false;
     bool auto_opened = false;  // opened by itself (the update failed), so closing it goes back to the home screen
+    // 0.9.1: update with an ISO and the check at power-on
+    isoui::AutoState aut;        // the daemon status, copied by the main loop (set_auto) and by the row below
+    bool want_explorer = false;  // the row "Actualizar con una ISO" was accepted: the main loop opens the file explorer
+    bool from_installer = false; // opened by the boot installer (live): closing goes back to it
+    bool live = false;           // the ISO update of the boot installer: it writes to a disk, not to this system
+    std::string iso_path;
+    isoui::Job ijob;
 
     // from_failed: opened by itself because the daemon says the new version did not start.
     void open(Env& e, bool from_failed) {
         view = from_failed ? View::FAILED : View::MENU;
         auto_opened = from_failed;
+        from_installer = false;
+        live = false;
         foc = 0;
         busy = false;
         polling = false;
@@ -215,7 +225,40 @@ public:
         refresh(e);
     }
 
-    bool working() const { return view == View::WORK || view == View::NETDL; }
+    bool working() const { return view == View::WORK || view == View::NETDL || view == View::ISOCHK || view == View::ISOWORK; }
+
+    void set_auto(const isoui::AutoState& a) { aut = a; }
+
+    // Camino B: an .iso file chosen in the explorer. Checks it (mount, signature, files) before asking.
+    void open_iso_file(Env& e, const std::string& path) {
+        iso_path = path;
+        live = false;
+        from_installer = false;
+        auto_opened = false;
+        ijob = isoui::Job();
+        failed = false;
+        view = View::ISOCHK;
+        foc = 0;
+        ipoll_at = 0;
+        ifresh = true;
+        send(e, "{\"cmd\":\"update_iso_check\",\"path\":\"" + esc(path) + "\"}", [this](const std::string& raw) { iso_started(raw); });
+    }
+
+    // Camino A: the boot installer updates the disk in place (data is kept). dev is e.g. /dev/sda.
+    void open_iso_install(Env& e, const std::string& dev, bool allow_unsigned) {
+        iso_path.clear();
+        live = true;
+        from_installer = true;
+        auto_opened = false;
+        ijob = isoui::Job();
+        failed = false;
+        view = View::ISOWORK;
+        foc = 0;
+        ipoll_at = 0;
+        ifresh = true;
+        send(e, "{\"cmd\":\"update_iso_apply\",\"install_dev\":\"" + esc(dev) + "\"" + (allow_unsigned ? ",\"allow_unsigned\":true" : "") + "}",
+             [this](const std::string& raw) { iso_started(raw); });
+    }
 
     // Merges a status answer that came from the outside (the main loop) so the menu shows the current state.
     void set_status(const Snap& s) {
@@ -233,6 +276,9 @@ public:
             case View::FAILED: return "La actualizacion fallo";
             case View::NET: return "Buscar en internet";
             case View::NETDL: return "Bajando la actualizacion";
+            case View::ISOCHK: return "Revisando la ISO";
+            case View::ISOASK: return "Actualizar con esta ISO";
+            case View::ISOWORK: return "Actualizando con la ISO";
         }
         return "";
     }
@@ -265,11 +311,14 @@ public:
             }
             case View::MENU: return snap.state == "testing" ? "Si todo va bien, se confirma sola en un minuto." : "";
             case View::NETDL: return "No apagues el equipo. Atras vuelve y la descarga sigue.";
+            case View::ISOWORK: return "No saques el USB ni apagues el equipo.";
+            case View::ISOASK: return live ? "Tus datos no se tocan." : "Se instala en el espacio libre. Lo actual no se toca.";
             default: return "";
         }
     }
 
     std::string hint() const {
+        if (view == View::ISOCHK || view == View::ISOWORK) return "Espera a que termine";
         if (view == View::WORK) return can_leave_work() ? "Sin avance. Atras para salir (el trabajo sigue en el equipo)" : "Espera a que termine";
         return "Arriba/Abajo mover  |  Aceptar elegir  |  Atras volver";
     }
@@ -283,6 +332,9 @@ public:
                 } else if (snap.supported && snap.state != "testing") {
                     v.push_back({"Buscar actualizacion en el USB", "", false});
                     v.push_back({"Buscar en internet", "", false});
+                    v.push_back({"Actualizar con una ISO", "", false});
+                    v.push_back({"Buscar actualizaciones al encender", aut.enabled ? "Si" : "No", false});
+                    v.push_back({"Ultima busqueda", isoui::auto_text(aut), true});
                     v.push_back({"Volver a la version anterior", snap.can_rollback ? "" : "No hay otra version", !snap.can_rollback});
                 } else if (snap.supported && snap.state == "testing") {
                     v.push_back({"Todo bien: confirmar la version nueva", "", false});
@@ -314,7 +366,11 @@ public:
             case View::FAILED:
                 v.push_back({"Entendido", "", false});
                 break;
-            case View::WORK: break;
+            case View::ISOASK:
+                v.push_back({"Actualizar ahora", "", false});
+                v.push_back({"Cancelar", "", false});
+                break;
+            case View::ISOCHK: case View::ISOWORK: case View::WORK: break;
         }
         return v;
     }
@@ -330,6 +386,7 @@ public:
                     if (!ov.empty()) v.push_back({"Version anterior: " + ov, 0});
                     if (snap.state == "pending_reboot") v.push_back({"Hay una actualizacion lista. Reinicia para probarla.", 1});
                     if (snap.state == "testing") v.push_back({"Probando la version nueva...", 1});
+                    if (aut.enabled && aut.newer && !aut.latest.empty()) v.push_back({"Hay una version nueva: " + aut.latest, 1});
                 }
                 break;
             case View::WORK:
@@ -340,6 +397,11 @@ public:
                 v.push_back({"Avance: " + std::to_string(percent()) + " %", 0});
                 break;
             case View::REBOOT:
+                if (live) {
+                    v.push_back({"Listo. Tus datos no se tocaron.", 3});
+                    v.push_back({"Quita el pendrive y reinicia para probar la version nueva.", 0});
+                    break;
+                }
                 v.push_back({rollback ? "Se va a arrancar la version anterior." : "La version nueva ya esta en el disco.", 0});
                 v.push_back({"Al reiniciar se prueba una sola vez.", 1});
                 v.push_back({"Si no arranca bien, vuelve sola a la anterior.", 1});
@@ -365,6 +427,18 @@ public:
                 v.push_back({net_step_text(), 0});
                 v.push_back({"Avance: " + std::to_string(net_percent()) + " %", 0});
                 break;
+            case View::ISOCHK:
+                v.push_back({isoui::step_text(ijob.step), 0});
+                break;
+            case View::ISOASK:
+                v.push_back({"Firma valida.", 3});
+                v.push_back({"Version de la ISO: " + ijob.to_version, 0});
+                if (!ijob.from_version.empty()) v.push_back({"Tu version: " + ijob.from_version, 0});
+                break;
+            case View::ISOWORK:
+                v.push_back({isoui::step_text(ijob.step), 0});
+                v.push_back({"Avance: " + std::to_string(ijob.percent) + " %", 0});
+                break;
             default: break;
         }
         return v;
@@ -372,6 +446,7 @@ public:
 
     int percent() const {
         if (view == View::NETDL) return net_percent();
+        if (view == View::ISOWORK) return ijob.percent;
         const Job& j = snap.job;
         if (j.total_bytes <= 0) return j.done ? 100 : 0;
         long long p = j.done_bytes * 100 / j.total_bytes;
@@ -395,14 +470,19 @@ public:
                     if (can_leave_work()) { home(); return false; }
                     if (e.toast) e.toast("Espera a que termine");
                     return false;
-                case View::PICK: case View::CONFIRM: case View::RESULT: home(); return false;
+                case View::RESULT: if (from_installer) return leave_iso(); home(); return false;
+                case View::PICK: case View::CONFIRM: home(); return false;
                 case View::REBOOT: home(); return false;
                 case View::NET: case View::NETDL: home(); return false;  // the download goes on in the daemon
+                case View::ISOASK: return leave_iso();
+                case View::ISOCHK: case View::ISOWORK:
+                    if (e.toast) e.toast("Espera a que termine");
+                    return false;
             }
             return false;
         }
         int n = item_count();
-        if (n <= 0 || view == View::WORK) return false;
+        if (n <= 0 || view == View::WORK || view == View::ISOCHK || view == View::ISOWORK) return false;
         if (dir == "up") foc = (foc + n - 1) % n;
         else if (dir == "down") foc = (foc + 1) % n;
         return false;
@@ -419,6 +499,9 @@ public:
                 if (l == "Reiniciar para probar") { view = View::REBOOT; rollback = false; foc = 0; return false; }
                 if (l == "Buscar actualizacion en el USB") { find(e); return false; }
                 if (l == "Buscar en internet") { net_check(e); return false; }
+                if (l == "Actualizar con una ISO") { want_explorer = true; return false; }
+                if (l == "Buscar actualizaciones al encender") { toggle_auto(e); return false; }
+                if (l == "Ultima busqueda") return false;
                 if (l == "Todo bien: confirmar la version nueva") { confirm_good(e); return false; }
                 if (l == "Volver a la version anterior") {
                     if (!snap.can_rollback) { if (e.toast) e.toast("No hay otra version guardada"); return false; }
@@ -431,6 +514,10 @@ public:
                 home();
                 return false;
             case View::NETDL: home(); return false;
+            case View::ISOASK:
+                if (foc == 0) { iso_apply_file(e); return false; }
+                return leave_iso();
+            case View::ISOCHK: case View::ISOWORK: return false;
             case View::PICK:
                 if (foc >= int(pkgs.size())) { home(); return false; }
                 if (pkgs[foc].sig == "bad_signature") {
@@ -452,7 +539,7 @@ public:
                     return false;
                 }
                 return true;
-            case View::RESULT: home(); return false;
+            case View::RESULT: if (from_installer) return leave_iso(); home(); return false;
             case View::FAILED: ack(e); return true;
             case View::WORK: return false;
         }
@@ -463,6 +550,7 @@ public:
     void tick(long long now_ms, Env& e) {
         now = now_ms;
         if (view == View::NETDL) { net_tick(now_ms, e); return; }
+        if (view == View::ISOCHK || view == View::ISOWORK) { iso_tick(now_ms, e); return; }
         if (view != View::WORK) return;
         if (fresh) { last_good = last_move = now_ms; fresh = false; }
         if (now_ms - last_good > kNoAnswerMs) { fail("no_answer", ""); return; }
@@ -614,6 +702,85 @@ private:
         poll_at = 0;
         fresh = true;
         last_bytes = -1;
+    }
+
+    // ---- 0.9.1: update with an ISO (update_iso_*) ---------------------------------------------------------------
+    long long ipoll_at = 0, ilast_good = 0;
+    bool ipolling = false, ifresh = false;
+
+    bool leave_iso() {
+        bool back_to_installer = from_installer;
+        live = false;
+        from_installer = false;
+        if (back_to_installer) return true;  // the main loop goes back to the installer
+        home();
+        return false;
+    }
+
+    void iso_fail(const std::string& code) {
+        failed = true;
+        result.clear();
+        result.push_back({isoui::error_text(code), 2});
+        view = View::RESULT;
+        foc = 0;
+    }
+
+    void iso_started(const std::string& raw) {
+        if (raw.empty()) { iso_fail("no_answer"); return; }
+        if (!detail::extract_bool(raw, "ok", false)) { iso_fail(detail::extract_str(raw, "error", "io_error")); return; }
+        ijob = isoui::parse_job(raw);
+        ipoll_at = 0;
+        ifresh = true;
+    }
+
+    void iso_apply_file(Env& e) {
+        view = View::ISOWORK;
+        foc = 0;
+        ijob.done = false;
+        ijob.percent = 0;
+        ijob.step = "";
+        ipoll_at = 0;
+        ifresh = true;
+        send(e, "{\"cmd\":\"update_iso_apply\",\"path\":\"" + esc(iso_path) + "\"}", [this](const std::string& raw) { iso_started(raw); });
+    }
+
+    void iso_tick(long long now_ms, Env& e) {
+        now = now_ms;
+        if (ifresh) { ilast_good = now_ms; ifresh = false; }
+        if (now_ms - ilast_good > kNoAnswerMs) { iso_fail("no_answer"); return; }
+        if (ipolling || busy || now_ms < ipoll_at) return;
+        ipoll_at = now_ms + 700;
+        auto on = [this](const std::string& raw) {
+            ipolling = false;
+            iso_answer(raw);
+        };
+        if (!e.post) { on(e.rpc ? e.rpc(R"({"cmd":"update_iso_status"})") : ""); return; }
+        ipolling = true;
+        if (!e.post(R"({"cmd":"update_iso_status"})", on)) ipolling = false;
+    }
+
+    void iso_answer(const std::string& raw) {
+        if (raw.empty() || (view != View::ISOCHK && view != View::ISOWORK)) return;
+        isoui::Job j = isoui::parse_job(raw);
+        if (!j.present) return;
+        ilast_good = now;
+        ijob = j;
+        if (!j.done) return;
+        if (!j.ok) { iso_fail(j.code.empty() ? "io_error" : j.code); return; }
+        foc = 0;
+        if (view == View::ISOCHK) { view = View::ISOASK; return; }
+        rollback = false;
+        view = View::REBOOT;
+    }
+
+    void toggle_auto(Env& e) {
+        const bool nv = !aut.enabled;
+        send(e, std::string("{\"cmd\":\"update_auto_set\",\"enabled\":") + (nv ? "true}" : "false}"), [this, nv](const std::string& raw) {
+            if (!detail::extract_bool(raw, "ok", false)) return;
+            std::string a = detail::extract_slice(raw, "auto", '{', '}');
+            aut = a.empty() ? isoui::AutoState() : isoui::parse_auto_obj(a);
+            if (a.empty()) aut.enabled = nv;
+        });
     }
 
     void confirm_good(Env& e) {

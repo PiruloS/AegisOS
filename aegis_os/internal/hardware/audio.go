@@ -134,6 +134,7 @@ func (m *Service) AudioInfo(statePath string) AudioStatus {
 // SelectAudioSink switches default audio output (PipeWire/Pulse via pactl or ALSA ~/.asoundrc) and persists it.
 func (m *Service) SelectAudioSink(sinkID, statePath string) (AudioStatus, error) {
 	sinkID = strings.TrimSpace(sinkID)
+	alsaOut := false
 	if sinkID == "" {
 		return m.AudioInfo(statePath), fmt.Errorf("empty_sink_id")
 	}
@@ -147,14 +148,8 @@ func (m *Service) SelectAudioSink(sinkID, statePath string) (AudioStatus, error)
 		if err1 != nil || err2 != nil || card < 0 || dev < 0 {
 			return m.AudioInfo(statePath), fmt.Errorf("invalid_alsa_numbers")
 		}
-		asound := fmt.Sprintf("pcm.!default {\n  type plug\n  slave.pcm \"hw:%d,%d\"\n}\nctl.!default {\n  type hw\n  card %d\n}\n", card, dev, card)
-		home := filepath.Dir(filepath.Dir(statePath))
-		if statePath == "" || home == "." {
-			home = "/home/tc"
-		}
-		if err := m.Runner.WriteFile(filepath.Join(home, ".asoundrc"), []byte(asound), 0o644); err != nil {
-			return m.AudioInfo(statePath), err
-		}
+		_, _ = card, dev
+		alsaOut = true // ~/.asoundrc is written after the choice is saved (writeAsound reads both directions)
 	} else {
 		pactl, err := m.Runner.LookPath("pactl")
 		if err != nil {
@@ -179,7 +174,63 @@ func (m *Service) SelectAudioSink(sinkID, statePath string) (AudioStatus, error)
 		log.Printf("hardware: saving audio device: %v", err)
 		return m.AudioInfo(statePath), err
 	}
+	if alsaOut {
+		if err := m.writeAsound(statePath); err != nil {
+			return m.AudioInfo(statePath), err
+		}
+	}
 	return m.AudioInfo(statePath), nil
+}
+
+// writeAsound writes ~/.asoundrc with the saved output AND input apart (type asym), so choosing a speaker (HDMI has
+// no capture) never breaks the microphone. A direction that was not chosen takes the first device `aplay -l` or
+// `arecord -l` lists. With no capture device at all the old playback-only file is written.
+func (m *Service) writeAsound(statePath string) error {
+	st := state.Load(statePath)
+	pc, pd, pok := alsaCardDev(st.AudioDevice)
+	cc, cd, cok := alsaCardDev(st.AudioInDevice)
+	if !pok {
+		if p, err := m.Runner.LookPath("aplay"); err == nil {
+			if out, err := m.Runner.Run(3*time.Second, p, "-l"); err == nil {
+				if s := ParseAplaySinks(out, ""); len(s) > 0 {
+					pc, pd, pok = alsaCardDev(s[0].ID)
+				}
+			}
+		}
+	}
+	if !cok {
+		if p, err := m.Runner.LookPath("arecord"); err == nil {
+			if out, err := m.Runner.Run(3*time.Second, p, "-l"); err == nil {
+				if s := ParseArecordSources(out, ""); len(s) > 0 {
+					cc, cd, cok = alsaCardDev(s[0].ID)
+				}
+			}
+		}
+	}
+	var asound string
+	switch {
+	case pok && cok:
+		asound = fmt.Sprintf("pcm.!default {\n  type asym\n  playback.pcm {\n    type plug\n    slave.pcm \"hw:%s,%s\"\n  }\n  capture.pcm {\n    type plug\n    slave.pcm \"hw:%s,%s\"\n  }\n}\nctl.!default {\n  type hw\n  card %s\n}\n", pc, pd, cc, cd, pc)
+	case pok:
+		asound = fmt.Sprintf("pcm.!default {\n  type plug\n  slave.pcm \"hw:%s,%s\"\n}\nctl.!default {\n  type hw\n  card %s\n}\n", pc, pd, pc)
+	case cok:
+		asound = fmt.Sprintf("pcm.!default {\n  type asym\n  playback.pcm \"plughw:0,0\"\n  capture.pcm {\n    type plug\n    slave.pcm \"hw:%s,%s\"\n  }\n}\n", cc, cd)
+	default:
+		return nil
+	}
+	home := filepath.Dir(filepath.Dir(statePath))
+	if statePath == "" || home == "." {
+		home = "/home/tc"
+	}
+	return m.Runner.WriteFile(filepath.Join(home, ".asoundrc"), []byte(asound), 0o644)
+}
+
+// alsaMixerArgs gives "-c N" for the card of the saved ALSA output, so amixer does not touch card 0 by mistake.
+func alsaMixerArgs(statePath string) []string {
+	if c, ok := alsaCardOf(state.Load(statePath).AudioDevice); ok {
+		return []string{"-c", c}
+	}
+	return nil
 }
 
 // SetVolume adjusts output volume cleanly between 0% and 100%.
@@ -200,7 +251,7 @@ func (m *Service) SetVolume(pct int, statePath string) (AudioStatus, error) {
 		}
 	}
 	if amixer, err := m.Runner.LookPath("amixer"); err == nil {
-		_, err = m.Runner.Run(2*time.Second, amixer, "sset", "Master", fmt.Sprintf("%d%%", pct))
+		_, err = m.Runner.Run(2*time.Second, amixer, append(alsaMixerArgs(statePath), "sset", "Master", fmt.Sprintf("%d%%", pct))...)
 		return m.AudioInfo(statePath), err
 	}
 	return m.AudioInfo(statePath), fmt.Errorf("no_mixer_tool")

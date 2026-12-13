@@ -26,7 +26,7 @@ func (m *Service) SetMute(mute bool, statePath string) (AudioStatus, error) {
 		}
 	}
 	if amixer, err := m.Runner.LookPath("amixer"); err == nil {
-		if _, err := m.Runner.Run(2*time.Second, amixer, "sset", "Master", word); err != nil {
+		if _, err := m.Runner.Run(2*time.Second, amixer, append(alsaMixerArgs(statePath), "sset", "Master", word)...); err != nil {
 			return m.AudioInfo(statePath), err
 		}
 		return m.withMute(statePath, mute), nil

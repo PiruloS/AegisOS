@@ -32,6 +32,8 @@ type TargetDisk struct {
 	SizeLabel string `json:"size_label"`
 	Transport string `json:"transport"`
 	Removable bool   `json:"removable"`
+	// Existing: AegisOS already on this disk. The UI offers "Actualizar" first; erasing needs confirm_wipe.
+	Existing *Existing `json:"existing,omitempty"`
 }
 
 // InstallStatus tracks live installation progress across UI and HTTP polling.
@@ -270,6 +272,9 @@ func (s *Service) RefreshDisks() InstallStatus {
 		boot = DetectBootDisk()
 	}
 	disks, _ := ListTargetDisks(s.SysBlockRoot, boot)
+	for i := range disks {
+		disks[i].Existing = detectExisting(disks[i].Device)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.status.BootDev = boot
@@ -296,7 +301,13 @@ func (s *Service) setProgress(step string, pct int) {
 }
 
 // StartInstall validates targetDev and asynchronously installs Aegis OS onto it.
+// A disk that already holds AegisOS is never erased here: use StartInstallConfirmed with WipeConfirmPhrase.
 func (s *Service) StartInstall(targetDev string, copyArcade bool) (InstallStatus, error) {
+	return s.StartInstallConfirmed(targetDev, copyArcade, "")
+}
+
+// StartInstallConfirmed is StartInstall plus the explicit confirmation needed to erase an existing AegisOS.
+func (s *Service) StartInstallConfirmed(targetDev string, copyArcade bool, confirmWipe string) (InstallStatus, error) {
 	targetDev = strings.TrimSpace(targetDev)
 	if targetDev == "" {
 		return s.Status(), errors.New("missing_target_device")
@@ -314,6 +325,10 @@ func (s *Service) StartInstall(targetDev string, copyArcade bool) (InstallStatus
 	}
 	if !eligible {
 		return snap, fmt.Errorf("ineligible_target_disk: %s", targetDev)
+	}
+	// Data protection: never erase an installed AegisOS (ROMs, BIOS, settings) without the exact phrase.
+	if ex := detectExisting(targetDev); ex != nil && strings.TrimSpace(confirmWipe) != WipeConfirmPhrase {
+		return snap, fmt.Errorf("instalacion_existente: %s ya tiene AegisOS %s. Usa Actualizar (conserva tus datos) o confirma el borrado con %q", targetDev, ex.Version, WipeConfirmPhrase)
 	}
 	liveRoot := s.LiveRoot
 	if liveRoot == "" {

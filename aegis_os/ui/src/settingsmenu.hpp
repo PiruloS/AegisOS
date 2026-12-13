@@ -1,6 +1,6 @@
 #pragma once
 // 0.9.0 TV-1 (A#19, A#4, A#16, A#15): the Settings menu as data.
-//   6 categories, at most 8 rows each. A row has an id (never a bare number), a kind (how it is drawn), a plain
+//   6 categories, at most 12 rows each. A row has an id (never a bare number), a kind (how it is drawn), a plain
 //   label and one help line. "cat" and "row" are the coordinates of the old handlers in main.cpp
 //   (trigger_setting_row / open_setting_list), which still do the work: the menu only maps onto them.
 // Tests: tests/test_settingsmenu.cpp. English texts: the "0.9.0 TV-1" block at the end of i18n.hpp
@@ -26,7 +26,7 @@ struct Row {
 };
 
 constexpr int kCats = 6;
-constexpr int kMaxRows = 8;
+constexpr int kMaxRows = 12;  // 0.9.1: Sound has 12 (the list scrolls)
 
 struct CatName {
     const char* es;
@@ -76,6 +76,11 @@ inline const std::vector<Row>& rows(int c) {
             {"net_adv", 2, 5, Kind::BUTTON, "Red: datos y prueba", "Network: details and test", "Ver la direccion, probar internet, olvidar redes.", "See the address, test the internet, forget networks."},
             {"sound", 2, 6, Kind::BUTTON, "Silenciar y probar el sonido", "Mute and test the sound", "Silencia el equipo o suena un tono de prueba.", "Mutes the PC or plays a test tone."},
             {"drivers", 4, 11, Kind::BUTTON, "Controladores de video, Wi-Fi y Bluetooth", "Video, Wi-Fi and Bluetooth drivers", "Ver que usa el equipo y que falta.", "See what the PC uses and what is missing."},
+            // 0.9.1: sound input. Old coordinates cat 2, rows 7 to 10 (main.cpp: open_setting_list / trigger_setting_row).
+            {"audio_in", 2, 7, Kind::LIST, "Entrada de sonido", "Sound input", "Que microfono usa el equipo.", "Which microphone the PC uses."},
+            {"audio_in_vol", 2, 8, Kind::SLIDER, "Volumen de entrada", "Input volume", "Que tan fuerte se oye el microfono.", "How loud the microphone is."},
+            {"audio_in_mute", 2, 9, Kind::SWITCH, "Silenciar microfono", "Mute microphone", "Lo apaga hasta que lo actives.", "Turns it off until you turn it on."},
+            {"audio_in_test", 2, 10, Kind::BUTTON, "Probar microfono", "Test microphone", "Habla 3 segundos y mira la barra. No se guarda nada.", "Speak for 3 seconds and watch the bar. Nothing is saved."},
         },
         {
             {"rom_import", 3, 0, Kind::BUTTON, "Agregar juegos (web o USB)", "Add games (web or USB)", "Copia juegos desde un USB o desde el celular.", "Copies games from a USB drive or from the phone."},

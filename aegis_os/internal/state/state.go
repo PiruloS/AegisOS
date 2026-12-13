@@ -74,6 +74,8 @@ type State struct {
 	Resolution      string            `json:"resolution,omitempty"`
 	ExtraArcadeDirs []string          `json:"extra_arcade_dirs,omitempty"`
 	AudioDevice     string            `json:"audio_device,omitempty"`
+	AudioInDevice   string            `json:"audio_in_device,omitempty"` // 0.9.1: chosen microphone
+	AudioInVolume   int               `json:"audio_in_volume,omitempty"` // 0.9.1: 0 = not set (shortcut: a saved 0 is not kept)
 	AppOrder        []string          `json:"app_order,omitempty"`
 	CustomApps      []CustomWebApp    `json:"custom_apps,omitempty"`
 	BgStreaming     string            `json:"bg_streaming,omitempty"`

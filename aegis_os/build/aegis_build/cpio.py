@@ -596,6 +596,7 @@ BRAVE_POLICY_JSON = """{
   "BraveRewardsDisabled": true,
   "BraveWalletDisabled": true,
   "BraveVPNDisabled": true,
+  "BraveNewsDisabled": true,
   "BraveAIChatEnabled": false,
   "ClipboardAllowedForUrls": [],
   "MetricsReportingEnabled": false,

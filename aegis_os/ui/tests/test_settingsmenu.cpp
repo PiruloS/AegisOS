@@ -11,7 +11,7 @@
 using namespace aegis::smenu;
 
 int main() {
-    // A#19: 6 categories, 1..8 rows each, ids unique, no old row listed twice
+    // A#19: 6 categories, 1..12 rows each, ids unique, no old row listed twice
     assert(kCats == 6);
     std::set<std::string> ids;
     std::set<int> legacy;
@@ -26,7 +26,7 @@ int main() {
             ++total;
         }
     }
-    assert(total == 47);  // 0.9.0 R2: "Margen de seguridad" is gone (one setting, "Ajustar a la pantalla")
+    assert(total == 51);  // 0.9.1: +4 microphone rows. 0.9.0 R2: "Margen de seguridad" is gone (one setting, "Ajustar a la pantalla")
     // A#5/A#6: language once, resolution once (the old "Resolucion Pantalla" row 1/2 and the language row 0/8 are gone)
     assert(!legacy.count(102) && !legacy.count(8) && legacy.count(106) && legacy.count(603));
     // A#4: reboot and power off are not rows (one "power" entry); row ids, not numbers

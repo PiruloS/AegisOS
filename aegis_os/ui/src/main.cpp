@@ -8,6 +8,7 @@
 #include "advscreens.hpp"
 #include "retrologic.hpp"
 #include "syslogic.hpp"
+#include "audioin.hpp"
 #include "keymap.hpp"
 #include "powerkey.hpp"
 #include "updatescreens.hpp"
@@ -351,7 +352,7 @@ bool is_slow_cmd(const std::string& req) {
         // Wave 7: these wait for the network, a program of the system or the disk.
         "hw_net_test", "hw_wifi_saved", "hw_wifi_forget", "hw_bt_forget", "hw_audio_test", "sys_storage", "sys_usb_eject",
         "sys_logs", "sys_reset_settings", "sys_time_sync", "update_net_check", "update_net_download", "update_pkg_sig",
-        "sys_about", "retro_prefs_get", "retro_caps",
+        "sys_about", "retro_prefs_get", "retro_caps", "audio_input_test",
     };
     for (const char* c : kSlow) {
         if (req.find(std::string("\"cmd\":\"") + c + "\"") != std::string::npos) return true;
@@ -790,7 +791,7 @@ aegis::GameView games_for_system(const std::vector<aegis::ArcadeGameItem>& all, 
     // a favourite toggled or a list refresh gives a new array (first / size change); the signature of the games changes with it
     static unsigned long long c_sig = 0;
     unsigned long long sig = 1469598103934665603ULL;
-    for (const auto& g : all) sig = (sig ^ (unsigned long long)(g.favorite ? 3 : 1) ^ (g.title.size() << 4) ^ (g.has_cover ? 1ULL << 40 : 0)) * 1099511628211ULL;
+    for (const auto& g : all) sig = (sig ^ (unsigned long long)(g.favorite ? 3 : 1) ^ (g.title.size() << 4) ^ (g.has_cover ? 1ULL << 40 : 0) ^ (g.players_known ? (unsigned long long)g.players << 44 : 0)) * 1099511628211ULL;
     if (sys == c_sys && query == c_q && g_order == c_order && g_filter == c_filter && first == c_first && n == c_n && rs == c_recents && sig == c_sig) return c_view;
     std::vector<aegis::ArcadeGameItem> items;
     if (!virt) {
@@ -1244,6 +1245,7 @@ int main(int argc, char** argv) {
 aegis::updateui::Ctl update_ui;    // UPDATE modal (updatelogic.hpp): update the system, go back
 long long update_last_tick = -1;
 long long adv_last_tick = -1;
+bool ua_notified = false;           // 0.9.1: the "Hay una version nueva" notice was shown (once per boot)
 bool update_dismissed = false;     // the "update failed" notice was closed: do not open it again by itself
     // Wave 7: the list screens (one object each for the whole run: a late answer of the daemon never meets a deleted page).
     aegis::advui::GamePrefsPage adv_game;  // settings of a game, a console or all games
@@ -1251,6 +1253,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     aegis::advui::PowerPage adv_power;     // energy
     aegis::advui::NetPage adv_net;         // network, saved networks, Bluetooth forget
     aegis::advui::SoundPage adv_sound;     // mute and test
+    aegis::audioin::Ctl mic_ctl;           // 0.9.1: sound input (microphone) rows of Ajustes > Sonido
+    aegis::audioin::MicTestPage adv_mic;   // 0.9.1: Probar microfono (3 s, nothing is saved)
     aegis::advui::SystemPage adv_sys;      // about, storage, logs, reset
     aegis::advui::DriversPage adv_drivers; // 0.8.3: Sistema > Drivers (detect, install over the internet)
     aegis::advui::Page* adv_page = nullptr;
@@ -1638,6 +1642,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     aegis::backupui::Env backup_env;
     backup_env.rpc = [&](const std::string& cmd) { return query_unix_socket(sock_path, cmd); };
     backup_env.toast = [&](const std::string& msg) { set_toast(msg); dirty = true; };
+    mic_ctl.on_change = [&]() { dirty = true; };  // 0.9.1: an answer of the microphone commands redraws the rows
     backup_env.post = [&](const std::string& cmd, std::function<void(const std::string&)> cb) {
         return g_async.post(cmd, [&, cb](const std::string& raw) {
             if (cb) cb(raw);
@@ -1679,6 +1684,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     // "Actualizar el sistema": same background lane as the backup screen.
     auto open_update_screen = [&](bool from_failed) {
         update_ui.open(backup_env, from_failed);
+        update_ui.set_auto(aegis::isoui::from_status(st));
         modal = ModalKind::UPDATE;
         dirty = true;
     };
@@ -1784,7 +1790,90 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         main_pop.show(title, std::move(labels), cur, [&, apply](int i) { apply(i); dirty = true; });
         dirty = true;
     };
+    // 0.9.1: an .iso chosen in the explorer. If it is an AegisOS ISO, ask: update, import as a game, or cancel.
+    auto iso_chosen = [&](const std::string& path) {
+        set_busy_toast("Mirando el archivo...");
+        g_async.post("{\"cmd\":\"update_iso_probe\",\"path\":\"" + json_escape(path) + "\"}", [&, path](const std::string& raw) {
+            toast_until = std::chrono::steady_clock::now();
+            dirty = true;
+            if (!aegis::isoui::parse_probe(raw)) { import_explorer_path(path); return; }
+            pick_from("Este archivo es una ISO de AegisOS. Que quieres hacer?",
+                      {"Actualizar AegisOS con esta ISO", "Importar como juego", "Cancelar"}, 0, [&, path](int i) {
+                          if (i == 0) {
+                              update_ui.open(backup_env, false);
+                              update_ui.open_iso_file(backup_env, path);
+                              modal = ModalKind::UPDATE;
+                          } else if (i == 1) {
+                              import_explorer_path(path);
+                          }
+                      });
+        });
+    };
 
+    // 0.9.1 (boot installer): start the install. wipe=true sends the confirmation phrase that lets aegisd erase a disk that
+    // already holds AegisOS; without it aegisd answers "instalacion_existente" and touches nothing.
+    auto install_go = [&](const std::string& dev, bool wipe) {
+        std::string icmd = "{\"cmd\":\"install_start\",\"device\":\"" + json_escape(dev) + "\",\"copy_arcade\":true" +
+                           (wipe ? ",\"confirm_wipe\":\"BORRAR TODO\"" : "") + "}";
+        set_busy_toast("Preparando la instalacion...");
+        g_async.post(icmd, [&](const std::string& raw) {
+            aegis::DaemonStatus ns = aegis::parse_daemon_status(raw);
+            st.install_active = ns.install_active;
+            st.install_percent = ns.install_percent;
+            st.install_step = ns.install_step;
+            st.install_err = ns.install_err;
+            st.install_warning = ns.install_warning;
+            std::string why = st.install_err.empty() ? aegis::detail::extract_str(raw, "error", "") : st.install_err;
+            toast_until = std::chrono::steady_clock::now();
+            set_toast(ns.connected ? "Instalando Aegis OS..." : ("Error: " + aegis::isoui::install_error_text(why)));
+            dirty = true;
+        });
+    };
+    // 0.9.1 (boot installer): the chosen disk already has AegisOS. Offer Update (keeps the data) first; wiping needs a second,
+    // stronger answer. The scan says if this ISO can update that disk and who signed it.
+    auto install_existing = [&](const aegis::InstallDiskItem& dk) {
+        const std::string dev = dk.device;
+        const std::string title = "Este disco ya tiene AegisOS " + (dk.ex_version.empty() ? std::string("?") : dk.ex_version);
+        set_busy_toast("Mirando la ISO...");
+        g_async.post(R"({"cmd":"update_iso_scan"})", [&, dev, title](const std::string& raw) {
+            toast_until = std::chrono::steady_clock::now();
+            const aegis::isoui::Scan sc = aegis::isoui::parse_scan(raw);
+            const aegis::isoui::Install* in = sc.find(dev);
+            const bool can = sc.present && sc.live && in && in->can_update && sc.iso_sig != "bad_signature";
+            std::vector<std::string> labels;
+            if (can) labels.push_back("Actualizar (conserva ROMs, BIOS, caratulas, web apps, ajustes y partidas)");
+            labels.push_back("Instalar nuevo (BORRA todo el disco)");
+            labels.push_back("Cancelar");
+            std::string ttl = title;
+            if (!can) {
+                set_toast(sc.iso_sig == "bad_signature" ? aegis::isoui::error_text("bad_signature")
+                                                        : aegis::isoui::reason_text(in ? in->reason : std::string("not_aegis_iso")));
+            }
+            const bool unsigned_iso = sc.iso_sig == "unsigned";
+            pick_from(ttl, labels, 0, [&, dev, can, unsigned_iso](int i) {
+                const int k = can ? i : i + 1;  // 0 update, 1 wipe, 2 cancel
+                if (k == 0) {
+                    if (!unsigned_iso) {
+                        update_ui.open(backup_env, false);
+                        update_ui.open_iso_install(backup_env, dev, false);
+                        modal = ModalKind::UPDATE;
+                    } else {
+                        pick_from("Esta ISO no esta firmada (version de desarrollo).",
+                                  {"No, volver", "Actualizar igual (solo si la hiciste tu)"}, 0, [&, dev](int j) {
+                                      if (j != 1) return;
+                                      update_ui.open(backup_env, false);
+                                      update_ui.open_iso_install(backup_env, dev, true);
+                                      modal = ModalKind::UPDATE;
+                                  });
+                    }
+                } else if (k == 1) {
+                    pick_from("Esto borra AegisOS y todos los datos del disco.", {"Cancelar", "Borrar todo"}, 0, [&, dev](int j) {
+                        if (j == 1) install_go(dev, true);
+                    });
+                }
+            });
+        });
+    };
     // 0.9.0 A#3/A#4: "Apagar o reiniciar" is a list chosen by id (settingsmenu.hpp), and turning off or restarting
     // the PC asks once more in a second list ("No, volver" is the first and the focused answer).
     auto run_power_choice = [&](const std::string& id) {
@@ -1977,7 +2066,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             }
         }
         if (cat == 2) {
-            if (row == 1 && (by_enter || by_side) && st.audio_sinks.size() >= 3) {
+            if (row == 1 && (by_enter || by_side) && st.audio_sinks.size() >= 2) {  // 0.9.1: a list from 2 outputs (was 3)
                 std::vector<std::string> l;
                 int cur = 0;
                 for (size_t i = 0; i < st.audio_sinks.size(); ++i) {
@@ -2001,6 +2090,21 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     st = fetch_status(sock_path);
                     set_toast("Volumen: " + std::to_string(st.audio_vol_pct) + "%");
                 });
+                return true;
+            }
+            // 0.9.1: sound input. The list only names the microphones; choosing one never opens it.
+            if (row == 7 && (by_enter || by_side)) {
+                if (!mic_ctl.info.available) { set_toast("Sin microfono"); mic_ctl.refresh(backup_env); return true; }
+                int mcur = 0;
+                std::vector<std::string> ml = mic_ctl.labels(&mcur);
+                pick_from("Entrada de sonido", ml, mcur, [&](int i) { mic_ctl.choose(backup_env, i); });
+                return true;
+            }
+            if (row == 8 && by_enter) {
+                if (!mic_ctl.info.available) { set_toast("Sin microfono"); return true; }
+                std::vector<std::string> ml;
+                for (int v = 0; v <= 100; v += 10) ml.push_back(std::to_string(v) + "%");
+                pick_from("Volumen de entrada", ml, std::clamp((mic_ctl.info.volume_pct + 5) / 10, 0, 10), [&](int i) { mic_ctl.set_volume(backup_env, i * 10); });
                 return true;
             }
         }
@@ -2216,6 +2320,15 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             } else if (row == 6 && is_enter) {
                 adv_sound.start(backup_env, st.audio_muted);
                 open_adv(&adv_sound);
+            } else if (row == 8 && step_dir != 0) {  // 0.9.1: input volume, 10 points per press
+                if (!mic_ctl.info.available) set_toast("Sin microfono");
+                else mic_ctl.step_volume(backup_env, step_dir);
+            } else if (row == 9 && (is_enter || step_dir != 0)) {  // 0.9.1: mute the microphone
+                if (!mic_ctl.info.available) set_toast("Sin microfono");
+                else mic_ctl.toggle_mute(backup_env);
+            } else if (row == 10 && is_enter) {  // 0.9.1: the owner pressed "Probar microfono": listen 3 s, keep nothing
+                if (!mic_ctl.info.available) { set_toast("Sin microfono"); mic_ctl.refresh(backup_env); }
+                else { adv_mic.start(backup_env, &mic_ctl); open_adv(&adv_mic); }
             }
         } else if (cat == 3) {
             if (row == 0 && is_enter) {
@@ -2575,7 +2688,12 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         if (modal == ModalKind::UPDATE) {
             if (update_ui.on_accept(backup_env)) {
                 if (update_ui.auto_opened) update_dismissed = true;
-                modal = update_ui.auto_opened ? ModalKind::NONE : ModalKind::SETTINGS;
+                modal = update_ui.from_installer ? ModalKind::INSTALLER : (update_ui.auto_opened ? ModalKind::NONE : ModalKind::SETTINGS);
+                update_ui.from_installer = false;
+            } else if (update_ui.want_explorer) {
+                update_ui.want_explorer = false;
+                open_rom_explorer();
+                set_toast("Elige el archivo .iso");
             }
             return;
         }
@@ -2811,6 +2929,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     if (ei >= 0 && ei < int(exp_entries.size())) {
                         const auto& ent = exp_entries[ei];
                         if (ent.is_dir) browse_explorer_path(ent.path);
+                        else if (aegis::isoui::is_iso_path(ent.path)) iso_chosen(ent.path);
                         else import_explorer_path(ent.path);
                     }
                 }
@@ -2821,22 +2940,15 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             if (st.install_active) return;
             if (st.install_done) { modal = ModalKind::NONE; return; }
             if (install_idx >= 0 && install_idx < int(st.install_disks.size())) {
+                if (st.install_disks[install_idx].existing) {  // 0.9.1: never wipe a disk that holds AegisOS without asking
+                    install_existing(st.install_disks[install_idx]);
+                    return;
+                }
                 if (!install_confirm) {
                     install_confirm = true;
                 } else {
-                    std::string icmd = "{\"cmd\":\"install_start\",\"device\":\"" + json_escape(st.install_disks[install_idx].device) + "\",\"copy_arcade\":true}";
                     install_confirm = false;
-                    set_busy_toast("Preparando la instalacion...");
-                    g_async.post(icmd, [&](const std::string& raw) {
-                        aegis::DaemonStatus ns = aegis::parse_daemon_status(raw);
-                        st.install_active = ns.install_active;
-                        st.install_percent = ns.install_percent;
-                        st.install_step = ns.install_step;
-                        st.install_err = ns.install_err;
-                        st.install_warning = ns.install_warning;
-                        set_toast(ns.connected ? "Instalando Aegis OS..." : ("Error: " + st.install_err));
-                        dirty = true;
-                    });
+                    install_go(st.install_disks[install_idx].device, false);
                 }
             } else {
                 modal = ModalKind::SETTINGS;
@@ -3347,7 +3459,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         if (modal == ModalKind::UPDATE) {
             if (update_ui.on_dir(dir, backup_env)) {
                 if (update_ui.auto_opened) update_dismissed = true;
-                modal = update_ui.auto_opened ? ModalKind::NONE : ModalKind::SETTINGS;
+                modal = update_ui.from_installer ? ModalKind::INSTALLER : (update_ui.auto_opened ? ModalKind::NONE : ModalKind::SETTINGS);
+                update_ui.from_installer = false;
             }
             return;
         }
@@ -4436,6 +4549,16 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         } else if (modal == ModalKind::NONE && !update_dismissed && !st.arcade_active && !st.app_active && !st.safe_mode) {
             open_update_screen(true);
         }
+        // 0.9.1: the check at power-on found a newer version: say it once (nothing is downloaded until the owner accepts).
+        if (st.ua_present) {
+            update_ui.set_auto(aegis::isoui::from_status(st));
+            if (st.ua_newer && !ua_notified && !st.ua_latest.empty() && modal == ModalKind::NONE && !st.arcade_active && !st.app_active) {
+                ua_notified = true;
+                toast_msg = "Hay una version nueva: " + st.ua_latest;
+                toast_until = std::chrono::steady_clock::now() + std::chrono::seconds(12);
+                dirty = true;
+            }
+        }
         // A package waiting for approval opens its own confirmation screen (never while a game or app runs).
         if (modal == ModalKind::NONE && !st.arcade_active && !st.app_active && !st.pending.empty() &&
             st.pending[0].id != pend_dismissed_id) {
@@ -5056,6 +5179,14 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
                 aegis::blit_text(ren, f_big, g.title, aegis::TEXT, sx, sy + px(42), false, {}, width - m.margin * 2);
                 aegis::blit_text(ren, f_small, g.system_label + "  |  " + friendly_core(g.core_name), aegis::MUTED, sx, sy + px(82));
+                {  // 0.9.1: "Jugadores: 2" / "sin datos" right after the console and core (same line, measured width)
+                    int sw = 0, sh = 0;
+                    const std::string sub = g.system_label + "  |  " + friendly_core(g.core_name);
+                    if (f_small && TTF_SizeUTF8(f_small, sub.c_str(), &sw, &sh) != 0) sw = 0;
+                    const int px0 = sx + sw + px(28);
+                    if (px0 < width - m.margin - px(120))
+                        aegis::blit_text(ren, f_small, aegis::glist::players_line(g), g.players_known ? aegis::ARCADE_BLUE : aegis::MUTED, px0, sy + px(82), false, {}, width - m.margin - px0);
+                }
 
                 SDL_Rect cov_dst{sx, sy + px(114), m.cover_w, m.cover_h};
                 SDL_RenderCopy(ren, car_idle_tex, nullptr, &cov_dst);
@@ -5103,7 +5234,17 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         SDL_Rect pic{tile.x + 6, tile.y + 6, tile.w - 12, tile.h - 32};
                         aegis::blit_text(ren, f_tiny, upper_ascii(item.system_key), pal.arcade, 0, 0, true, pic);
                     }
-                    aegis::blit_text(ren, f_tiny, item.title, aegis::TEXT, tile.x + 6, tile.y + tile.h - px(22), false, {}, tile.w - 12);
+                    {  // 0.9.1: short "2 J" badge, reserved first so the title is cut before it, never under it
+                        const std::string pb = aegis::glist::players_badge(item);
+                        int bw = 0, bh = 0;
+                        std::string tbuf;
+                        if (!pb.empty()) {
+                            const std::string& pbt = aegis::i18n::tr(pb, tbuf);
+                            if (f_tiny && TTF_SizeUTF8(f_tiny, pbt.c_str(), &bw, &bh) != 0) bw = 0;
+                            aegis::blit_text(ren, f_tiny, pb, aegis::ARCADE_BLUE, tile.x + tile.w - 6 - bw, tile.y + tile.h - px(22));
+                        }
+                        aegis::blit_text(ren, f_tiny, item.title, aegis::TEXT, tile.x + 6, tile.y + tile.h - px(22), false, {}, std::max(px(20), tile.w - 12 - (bw ? bw + px(6) : 0)));
+                    }
                     cx += car_tile_w + px(12);
                 }
                 // Decode the two covers on each side in the background so scrolling does not stutter (B1).
@@ -5267,7 +5408,14 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         {"Mandos y jugadores", "Orden, mapeo, A/B"},
                         {"Red avanzada", "Datos, prueba, guardadas"},
                         {"Sonido", st.audio_muted ? std::string("Silenciado") : std::string("Silenciar y probar")},
+                        {"", ""}, {"", ""}, {"", ""}, {"", ""},  // rows 7..10 are the microphone ones, filled just below
                     };
+                    // 0.9.1: sound input. Looking at this page only lists (refreshes at most every 5 s), it never records.
+                    if (set_cat == 2 && modal == ModalKind::SETTINGS) mic_ctl.refresh_if_stale(backup_env);
+                    opts[7] = {"Entrada de sonido", aegis::audioin::value_text(mic_ctl.info)};
+                    opts[8] = {"Volumen de entrada", mic_ctl.info.available ? std::to_string(mic_ctl.info.volume_pct) + "%" : std::string("Sin microfono")};
+                    opts[9] = {"Silenciar microfono", !mic_ctl.info.available ? std::string("Sin microfono") : (mic_ctl.info.muted ? "SI" : "NO")};
+                    opts[10] = {"Probar microfono", mic_ctl.info.available ? std::string("3 s") : std::string("Sin microfono")};
                 } else if (lc == 3) {
                     opts = {
                         {"Importar ROMs (Web / USB)", std::to_string(st.games.size()) + " juegos"},
@@ -5360,6 +5508,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         else if (rid == "tv_margin") cur_v = st.ui_overscan;
                         else if (rid == "safe_margin") cur_v = st.access_safe_pct;
                         else if (rid == "volume") cur_v = st.audio_vol_pct;
+                        else if (rid == "audio_in_vol") cur_v = mic_ctl.info.available ? mic_ctl.info.volume_pct : 0;
                         bar_pct = aegis::smenu::slider_pct(mrow.id, cur_v);
                     }
                     const int sw_w = px(46), bar_w = px(84), arrow_w = px(14);
@@ -5441,7 +5590,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                             aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 240} : aegis::PILL_BG, bdc, sel ? 2 : 1, false);
                             hit_zones.push_back({rr, HZ_INSTALLER, di});
                             std::string lbl = dk.device + " - " + dk.model;
-                            std::string rval = (sel && install_confirm) ? "CONFIRMAR BORRADO (Enter)" : (dk.transport + " | " + dk.size_label);
+                            std::string rval = (sel && install_confirm) ? "CONFIRMAR BORRADO (Enter)"
+                                               : dk.existing ? ("Ya tiene AegisOS " + dk.ex_version) : (dk.transport + " | " + dk.size_label);
                             aegis::blit_text(ren, f_small, lbl, aegis::TEXT, rr.x + px(14), rr.y + px(11), false, {}, rr.w - px(250));
                             aegis::blit_text(ren, f_tiny, rval, (sel && install_confirm) ? aegis::STREAM_RED : aegis::MUTED, rr.x + rr.w - px(236), rr.y + px(13), false, {}, px(224));
                             my += px(50);

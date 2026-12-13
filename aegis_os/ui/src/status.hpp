@@ -136,6 +136,8 @@ struct ArcadeGameItem {
     bool has_cover = false;
     bool favorite = false;
     bool missing_bios = false;  // 0.9.0 R3: games[].missingBios is not empty (r3_contract.md d)
+    int players = 1;            // 0.9.1: most players (1..4); only meaningful when players_known
+    bool players_known = false; // false: the daemon has no data (or an old daemon): show "sin datos"
 };
 
 struct RecentItem {
@@ -213,6 +215,8 @@ struct InstallDiskItem {
     std::string size_label;
     std::string transport;
     bool removable = false;
+    bool existing = false;      // 0.9.1: the disk already holds AegisOS (aegisd refuses to wipe it without confirm_wipe)
+    std::string ex_version;
 };
 
 // An install or settings change from a USB drive or a link that waits for the TV screen to accept it.
@@ -253,6 +257,9 @@ struct DaemonStatus {
     std::string safe_reason;
     // status.update: {"state": "idle|pending_reboot|testing|failed", ...} (wave 4b). "failed": the new version did not start.
     std::string update_state = "idle";
+    // status.update_auto (0.9.1): the check for a new version at power-on
+    bool ua_present = false, ua_enabled = true, ua_checking = false, ua_checked = false, ua_newer = false;
+    std::string ua_latest, ua_error;
     std::vector<PendingItem> pending;
     bool uinput_ok = false;
     std::string version = "1.0.0";
@@ -456,13 +463,13 @@ inline Color dim3_4(Color c) {
 // Settings rows that change with left / right instead of leaving the row list.
 //   cat 0: theme, streaming and arcade background, size, language
 //   cat 1: cursor mode, gyro, resolution, screens, main screen resolution, pad buttons (left = reset), screen off
-//   cat 2: volume          cat 3: background per console          cat 4: ask for PIN
+//   cat 2: volume, input volume, mute microphone          cat 3: background per console          cat 4: ask for PIN
 //   cat 5 (accessibility, wave 5): safe margin, high contrast, thick focus
 inline bool settings_row_is_horizontal(int cat, int row) {
     switch (cat) {
         case 0: return row <= 2 || row == 6 || row == 8;
         case 1: return row <= 2 || row == 5 || row == 6 || row == 8 || row == 9;  // 7 (pad buttons) is Enter only; 9: TV margin, wave 7
-        case 2: return row == 2;
+        case 2: return row == 2 || row == 8 || row == 9;  // 0.9.1: output volume, input volume, mute microphone
         case 3: return row == 4;
         case 5: return row <= 2;
         case 6: return row == 0 || row == 1 || row == 3;  // wave 7 "Hora e idioma": zone, 12/24 h, language
@@ -1074,6 +1081,17 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
     {
         std::string up = detail::extract_slice(json, "update", '{', '}');
         st.update_state = up.empty() ? "idle" : detail::extract_str(up, "state", "idle");
+        // 0.9.1: the check at power-on (status.update_auto); nothing is downloaded by it
+        std::string ua = detail::extract_slice(json, "update_auto", '{', '}');
+        if (!ua.empty()) {
+            st.ua_present = true;
+            st.ua_enabled = detail::extract_bool(ua, "enabled", true);
+            st.ua_checking = detail::extract_bool(ua, "checking", false);
+            st.ua_checked = detail::extract_bool(ua, "checked", false);
+            st.ua_newer = detail::extract_bool(ua, "newer", false);
+            st.ua_latest = detail::extract_str(ua, "latest", "");
+            st.ua_error = detail::extract_str(ua, "error", "");
+        }
     }
     st.version = detail::extract_str(json, "version", st.version);
     st.phase = int(detail::extract_int(json, "phase", st.phase));
@@ -1279,6 +1297,8 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
             g.backdrop_path = detail::extract_str(g_obj, "backdropPath", "");
             g.has_cover = detail::extract_bool(g_obj, "hasCover", false);
             g.missing_bios = detail::extract_slice(g_obj, "missingBios", '[', ']').find('"') != std::string::npos;
+            g.players_known = detail::extract_bool(g_obj, "playersKnown", false);
+            g.players = g.players_known ? int(std::clamp<long long>(detail::extract_int(g_obj, "players", 1), 1, 4)) : 1;
             std::string fkey = g.system_key + ":" + g.file_name;
             g.favorite = std::find(st.favorites.begin(), st.favorites.end(), fkey) != st.favorites.end();
             if (!g.file_name.empty()) st.games.push_back(g);
@@ -1409,6 +1429,9 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
             d.size_label = detail::extract_str(o, "size_label", "");
             d.transport = detail::extract_str(o, "transport", "");
             d.removable = detail::extract_bool(o, "removable", false);
+            std::string ex = detail::extract_slice(o, "existing", '{', '}');
+            d.existing = !ex.empty();
+            d.ex_version = detail::extract_str(ex, "version", "");
             if (!d.device.empty()) st.install_disks.push_back(d);
         }
     }

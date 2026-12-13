@@ -38,6 +38,7 @@ type Service struct {
 	staticDone   bool
 	cachedSnap   *Snapshot
 	cachedSnapAt time.Time
+	micBusy      bool // a microphone test is running (audio_input.go)
 
 	// bt is the last Bluetooth step (see bluetooth_state.go).
 	bt btOps
@@ -211,6 +212,7 @@ func (m *Service) InvalidateCache() {
 
 // ApplySavedAudio reapplies persisted state.AudioDevice at daemon startup once audio backend settles.
 func (m *Service) ApplySavedAudio(statePath string) {
+	defer m.ApplySavedAudioIn(statePath) // 0.9.1: the microphone too (never opens it)
 	saved := state.Load(statePath).AudioDevice
 	if saved == "" {
 		return

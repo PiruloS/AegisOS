@@ -64,3 +64,16 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+func TestBravePolicyMicrophoneOnlyForTheApp(t *testing.T) {
+	p := BravePolicyFor("https://meet.example.com/room")
+	if !contains(p, `"AudioCaptureAllowedUrls": ["https://meet.example.com"]`) || !contains(p, `"VideoCaptureAllowed": false`) {
+		t.Errorf("microphone origin or camera block missing: %s", p)
+	}
+	if !contains(bravePolicy("https://x.com", false), `"AudioCaptureAllowedUrls": []`) || !json.Valid([]byte(bravePolicy("https://x.com", false))) {
+		t.Error("open browser must keep the microphone closed")
+	}
+	if !contains(BravePolicyFor("not a url"), `"AudioCaptureAllowedUrls": []`) {
+		t.Error("odd URL must keep the microphone closed")
+	}
+}

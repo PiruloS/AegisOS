@@ -52,6 +52,30 @@ type Config struct {
 	FreeBytes    func(dir string) (uint64, error)
 	Progress     func(Progress)
 	Now          func() time.Time
+	// SrcPath (0.9.1, optional): where a manifest file really is. nil: pkgDir/<path>. Used for an ISO, whose files
+	// are not under the folder that holds manifest.json (see ISOSrc).
+	SrcPath func(pkgDir, rel string) string
+}
+
+// SetSrcPath sets Config.SrcPath on an Updater that was already built (see ISOSrc).
+func (u *Updater) SetSrcPath(f func(pkgDir, rel string) string) { u.c.SrcPath = f }
+
+func (u *Updater) src(pkgDir, rel string) string {
+	if u.c.SrcPath != nil {
+		return u.c.SrcPath(pkgDir, rel)
+	}
+	return filepath.Join(pkgDir, filepath.FromSlash(rel))
+}
+
+// ISOSrc maps the manifest paths of an AegisOS ISO mounted at mnt (manifest in mnt/aegis_update).
+func ISOSrc(mnt string) func(pkgDir, rel string) string {
+	return func(_, rel string) string {
+		switch {
+		case strings.HasPrefix(rel, "optional/"), rel == "onboot.lst":
+			return filepath.Join(mnt, "aegis_tce", filepath.FromSlash(rel))
+		}
+		return filepath.Join(mnt, filepath.FromSlash(rel)) // boot/...
+	}
 }
 
 // Progress se informa durante Apply.
@@ -318,7 +342,7 @@ func (u *Updater) VerifyPackage(pkgDir string) (*Manifest, error) {
 	}
 	same := u.activeSame()
 	for _, f := range m.Files {
-		src := filepath.Join(pkgDir, filepath.FromSlash(f.Path))
+		src := u.src(pkgDir, f.Path)
 		if _, err := u.dest("A", f.Path); err != nil {
 			return nil, err
 		}
@@ -378,6 +402,11 @@ func (u *Updater) Apply(pkgDir string) (target string, err error) {
 	if running != active || target == running {
 		return "", fail(ErrActiveSlot, "corre %s, activo %s", running, active)
 	}
+	return u.applyTo(pkgDir, env, active, target)
+}
+
+// applyTo: parte comun de Apply y ApplyOffline. Escribe pkgDir en target (nunca en active) y deja trial=target.
+func (u *Updater) applyTo(pkgDir string, env map[string]string, active, target string) (_ string, err error) {
 	m, err := u.VerifyPackage(pkgDir)
 	if err != nil {
 		return "", err
@@ -449,7 +478,7 @@ func (u *Updater) Apply(pkgDir string) (target string, err error) {
 			}
 		}
 		if !linked {
-			if err = copyDurable(filepath.Join(pkgDir, filepath.FromSlash(f.Path)), dst); err != nil {
+			if err = copyDurable(u.src(pkgDir, f.Path), dst); err != nil {
 				if isNoSpace(err) {
 					err = fail(ErrNoSpace, "disco lleno al escribir %s", f.Path)
 				}

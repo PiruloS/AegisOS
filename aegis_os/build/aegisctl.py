@@ -18,7 +18,9 @@ import zipfile
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "aegis_build"))  # updiso importa updpack/updsign sueltos
 
+import updiso
 from aegis_build import cores, cpio, downloads, e2e, e2e_w7, qemu, smoke, tczrepo, updpack, vmtest
 
 DEFAULT_OUT = os.path.join(qemu.VM_DIR, "aegis_build_out")
@@ -930,6 +932,12 @@ if [ "__WITH_SAMPLES__" = "1" ] && [ -d /mnt/sda1/arcade ]; then
   cp -al /mnt/sda1/arcade/. /mnt/sda1/.iso_root/arcade/ 2>/dev/null || cp -a /mnt/sda1/arcade/. /mnt/sda1/.iso_root/arcade/ 2>/dev/null || true
 fi
 
+if [ "__WITH_UPDATE__" = "1" ]; then
+  mkdir -p /mnt/sda1/.iso_root/aegis_update
+  wget -qO /mnt/sda1/.iso_root/aegis_update/manifest.json http://10.0.2.2:18080/staging/aegis_update/manifest.json || { echo "ERROR: no se pudo bajar aegis_update/manifest.json"; exit 1; }
+  wget -qO /mnt/sda1/.iso_root/aegis_update/manifest.sig http://10.0.2.2:18080/staging/aegis_update/manifest.sig || rm -f /mnt/sda1/.iso_root/aegis_update/manifest.sig
+fi
+
 grub-mkrescue -o /dev/sdb /mnt/sda1/.iso_root -V "AEGIS_LIVE" >/tmp/grub_iso.log 2>&1 || { cat /tmp/grub_iso.log; exit 1; }
 cat /tmp/grub_iso.log
 rm -rf /mnt/sda1/.aegis_out.iso /mnt/sda1/.iso_root
@@ -944,6 +952,51 @@ ISO_GUEST_SCRIPT = _harden_guest_script(ISO_GUEST_SCRIPT)
 
 
 def cmd_iso(args):
+    """Sin --update-version: una ISO sin aegis_update/. Con ella: dos pasadas. La 1a arma la ISO; de ahi se sacan
+    boot/ y aegis_tce/, se escribe y firma aegis_update/ (updiso) y la 2a pasada lo mete en la ISO final (los archivos
+    son los mismos, asi que los SHA-256 del manifiesto valen). Al final se vuelve a leer la ISO y se compara."""
+    ver = (getattr(args, "update_version", "") or "").strip()
+    out_dir = os.path.abspath(args.out)
+    stage_upd = os.path.join(out_dir, "staging", "aegis_update")
+    if getattr(args, "update_pass2", False):
+        return _iso_pass(args, True)
+    shutil.rmtree(stage_upd, ignore_errors=True)
+    if not ver:
+        return _iso_pass(args, False)
+    rc = _iso_pass(args, False)
+    if rc != 0:
+        return rc
+    final_iso = os.path.abspath(args.iso or os.path.join(out_dir, "aegis_os.iso"))
+    tree = os.path.join(out_dir, "upd_iso_tree")
+    shutil.rmtree(tree, ignore_errors=True)
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "iso_extract.py"), final_iso, tree], check=True)
+    m = updiso.add_update_dir(tree, ver, getattr(args, "keys_dir", None) or None, sign=not getattr(args, "unsigned_update", False))
+    os.makedirs(stage_upd, exist_ok=True)
+    for f in ("manifest.json", "manifest.sig"):  # con --unsigned-update no hay .sig: el guest lo salta
+        src = os.path.join(tree, "aegis_update", f)
+        if os.path.isfile(src):
+            shutil.copyfile(src, os.path.join(stage_upd, f))
+    print(f"aegis_update/ {ver}: {len(m['files'])} archivos; 2a pasada de la ISO (otro proceso: el estado de QEMU no se reusa)")
+    cmd = [sys.executable, os.path.abspath(__file__), "--out", out_dir]
+    for opt, val in (("--boot-timeout", args.boot_timeout), ("--step-timeout", args.step_timeout)):
+        if val:
+            cmd += [opt, str(val)]
+    cmd += ["iso", "--update-pass2", "--size-mb", str(args.size_mb), "--iso", final_iso]
+    cmd += [f for f, on in (("--publish", args.publish), ("--dev", args.dev), ("--with-samples", args.with_samples)) if on]
+    rc = subprocess.run(cmd).returncode
+    if rc != 0:
+        return rc
+    shutil.rmtree(tree, ignore_errors=True)
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "iso_extract.py"), final_iso, tree], check=True)
+    again = updiso.manifest_only(tree, ver)
+    shutil.rmtree(tree, ignore_errors=True)
+    if again != {"version": m["version"], "files": m["files"]}:
+        raise RuntimeError("La ISO final no coincide con el manifiesto firmado de aegis_update/")
+    print("aegis_update/ verificado contra la ISO final.")
+    return 0
+
+
+def _iso_pass(args, with_update):
     out_dir = os.path.abspath(args.out)
     initrd = os.path.join(out_dir, "aegis_initrd.gz")
     disk = os.path.join(out_dir, "aegis_disk.qcow2")
@@ -963,6 +1016,7 @@ def cmd_iso(args):
         ISO_GUEST_SCRIPT
         .replace("__DEV_ARG__", " aegisdev" if args.dev else "")
         .replace("__WITH_SAMPLES__", "1" if args.with_samples else "0")
+        .replace("__WITH_UPDATE__", "1" if with_update else "0")
     )
 
     append = "quiet console=tty0 loglevel=3 base norestore aegisdev aegispause"
@@ -1217,6 +1271,10 @@ def main(argv=None):
     p_iso.add_argument("--size-mb", type=int, default=1536)
     p_iso.add_argument("--dev", action="store_true")
     p_iso.add_argument("--with-samples", action="store_true")
+    p_iso.add_argument("--update-version", default="", help="Mete aegis_update/ (manifest.json + manifest.sig) en la ISO: la hace actualizable (2 pasadas)")
+    p_iso.add_argument("--update-pass2", action="store_true", help=argparse.SUPPRESS)  # interno: 2a pasada de --update-version
+    p_iso.add_argument("--keys-dir", default="", help="Carpeta de claves para firmar aegis_update/ (defecto D:\\AegisOS\\keys)")
+    p_iso.add_argument("--unsigned-update", action="store_true", help="aegis_update/ sin firma (solo version de desarrollo)")
     p_uefi = sub.add_parser("run-uefi")
     p_uefi.add_argument("--img", default="")
     p_uefi.add_argument("--gui", action="store_true")

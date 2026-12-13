@@ -65,7 +65,7 @@ static void test_apply_flow() {
     Ctl c;
     c.open(f.env, false);
     f.answer(kIdle);
-    assert(c.items().size() == 4 && c.items()[1].dim == false && c.items()[1].label == "Buscar en internet");
+    assert(c.items().size() == 7 && c.items()[1].dim == false && c.items()[1].label == "Buscar en internet");
     assert(has(c, "Version activa: 1.0") && has(c, "Version anterior: 1.1"));
     c.foc = 0;
     c.on_accept(f.env);  // look for packages
@@ -132,7 +132,7 @@ static void test_rollback_needs_confirm() {
     Ctl c;
     c.open(f.env, false);
     f.answer(kIdle);
-    c.foc = 2;
+    c.foc = 5;
     c.on_accept(f.env);
     assert(c.view == Ctl::View::CONFIRM && f.sent.size() == 1);  // nothing sent yet
     c.foc = 0;

@@ -3,6 +3,20 @@
 Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
 quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
 
+## 0.9.1 (Beta: microfono, jugadores por juego y actualizar con una ISO)
+
+Beta, acceso anticipado: AegisOS está en desarrollo. Puede fallar y cambiar de una versión a otra. Probado en máquina virtual y en pocos equipos reales.
+
+- **Sonido de entrada:** Ajustes > Sonido lista los microfonos, deja elegir uno, subir el volumen, silenciarlo y probarlo 3 segundos con una onda en pantalla. Elegir una salida HDMI ya no rompe la captura (`~/.asoundrc` separa salida y entrada) y el volumen de salida con solo ALSA usa la tarjeta elegida.
+- **Microfono en web apps:** solo la web app que se abre puede usarlo; los sitios libres y la camara no tienen permiso.
+- **Jugadores por juego:** insignia "2 J" en cada tarjeta, "Jugadores: N" en la ficha, orden "Jugadores" y filtro "Solo multijugador". Datos de libretro-database (CC BY-SA 4.0, ver `THIRD_PARTY.md`): 77 % de 9.255 ROMs de prueba tienen numero; sin dato no se muestra nada.
+- **El instalador ya no borra por error:** un disco con AegisOS ofrece "Actualizar (conserva ROMs, BIOS, caratulas, web apps, ajustes y partidas)"; borrar pide elegir "Borrar todo" y el servicio rechaza el borrado sin la frase exacta.
+- **Actualizar con una ISO firmada:** arrancar la ISO nueva y elegir Actualizar, o abrir un `.iso` en el explorador y elegir "Actualizar AegisOS con esta ISO". Se comprueba la firma y el SHA-256 de cada archivo antes de escribir; solo se escribe el espacio libre y los datos no se tocan. La ISO trae `aegis_update/` firmado.
+- **Buscar actualizaciones al encender:** una consulta a GitHub (no descarga nada), con aviso de 12 s si hay version nueva. Se apaga en Ajustes > Actualizar.
+- **Brave:** noticias de Brave desactivadas (`BraveNewsDisabled`).
+- **Sin probar en equipo real:** ver `docs/handover/release_091.md`.
+- Incluye 0.9.0.
+
 ## 0.9.0 (Beta: menos caidas, mas velocidad y mas opciones)
 
 Beta, acceso anticipado: AegisOS está en desarrollo. Puede fallar y cambiar de una versión a otra. Probado en máquina virtual y en pocos equipos reales.
