@@ -72,7 +72,7 @@
         <Button
             android:id="@+id/btn_disconnect"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_pill_tab"
             android:paddingLeft="12dp"
             android:paddingRight="12dp"
@@ -159,7 +159,7 @@
             android:layout_marginTop="4dp"
             android:gravity="right"
             android:text="@string/arcade_hint"
-            android:textColor="#64748B"
+            android:textColor="#A8ADB8"
             android:textSize="10sp" />
     </LinearLayout>
 
@@ -419,7 +419,7 @@
                 <Button
                     android:id="@+id/btn_mid_dock"
                     android:layout_width="match_parent"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:layout_marginBottom="8dp"
                     android:background="@drawable/bg_remote_btn"
                     android:text="@string/dock_menu"
@@ -478,7 +478,7 @@
                     android:layout_marginBottom="6dp"
                     android:letterSpacing="0.08"
                     android:text="@string/quick_access"
-                    android:textColor="#64748B"
+                    android:textColor="#A8ADB8"
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
@@ -496,7 +496,7 @@
                         <Button
                             android:id="@+id/btn_quick_goplus"
                             android:layout_width="wrap_content"
-                            android:layout_height="34dp"
+                            android:layout_height="48dp"
                             android:layout_marginRight="8dp"
                             android:background="@drawable/bg_quick_chip"
                             android:paddingLeft="12dp"
@@ -509,7 +509,7 @@
                         <Button
                             android:id="@+id/btn_quick_tvbro"
                             android:layout_width="wrap_content"
-                            android:layout_height="34dp"
+                            android:layout_height="48dp"
                             android:layout_marginRight="8dp"
                             android:background="@drawable/bg_quick_chip"
                             android:paddingLeft="12dp"
@@ -522,7 +522,7 @@
                         <Button
                             android:id="@+id/btn_quick_kodi"
                             android:layout_width="wrap_content"
-                            android:layout_height="34dp"
+                            android:layout_height="48dp"
                             android:layout_marginRight="8dp"
                             android:background="@drawable/bg_quick_chip"
                             android:paddingLeft="12dp"
@@ -535,7 +535,7 @@
                         <Button
                             android:id="@+id/btn_quick_smarttube"
                             android:layout_width="wrap_content"
-                            android:layout_height="34dp"
+                            android:layout_height="48dp"
                             android:layout_marginRight="8dp"
                             android:background="@drawable/bg_quick_chip"
                             android:paddingLeft="12dp"
@@ -548,7 +548,7 @@
                         <Button
                             android:id="@+id/btn_quick_retroarch"
                             android:layout_width="wrap_content"
-                            android:layout_height="34dp"
+                            android:layout_height="48dp"
                             android:background="@drawable/bg_quick_chip"
                             android:paddingLeft="12dp"
                             android:paddingRight="12dp"
@@ -692,7 +692,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
                             android:text="@string/go_arcade"
-                            android:textColor="#F87171"
+                            android:textColor="#D96C6C"
                             android:textSize="12sp"
                             android:textStyle="bold" />
 
@@ -798,7 +798,7 @@
                 <Button
                     android:id="@+id/btn_pad_rotate"
                     android:layout_width="wrap_content"
-                    android:layout_height="30dp"
+                    android:layout_height="48dp"
                     android:layout_marginLeft="8dp"
                     android:background="@drawable/bg_pill_tab"
                     android:paddingLeft="10dp"
@@ -834,7 +834,7 @@
                 <Button
                     android:id="@+id/btn_land_profile"
                     android:layout_width="wrap_content"
-                    android:layout_height="28dp"
+                    android:layout_height="48dp"
                     android:layout_gravity="top|left"
                     android:layout_marginLeft="14dp"
                     android:layout_marginTop="10dp"
@@ -850,7 +850,7 @@
                 <Button
                     android:id="@+id/btn_land_vertical"
                     android:layout_width="wrap_content"
-                    android:layout_height="28dp"
+                    android:layout_height="48dp"
                     android:layout_gravity="top|right"
                     android:layout_marginTop="10dp"
                     android:layout_marginRight="14dp"
@@ -939,7 +939,7 @@
                 <Button
                     android:id="@+id/btn_set_haptic"
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="48dp"
                     android:layout_marginBottom="10dp"
                     android:background="@drawable/bg_remote_btn"
                     android:text="@string/haptic_on"
@@ -950,7 +950,7 @@
                 <Button
                     android:id="@+id/btn_set_auto_landscape"
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="48dp"
                     android:layout_marginBottom="10dp"
                     android:background="@drawable/bg_remote_btn"
                     android:text="@string/autoland_on"
@@ -961,7 +961,7 @@
                 <Button
                     android:id="@+id/btn_set_open_tv_settings"
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="48dp"
                     android:layout_marginBottom="10dp"
                     android:background="@drawable/bg_remote_btn"
                     android:text="@string/open_tv_settings"
@@ -972,11 +972,11 @@
                 <Button
                     android:id="@+id/btn_set_disconnect"
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/bg_power_btn"
                     android:text="@string/disconnect_tv"
                     android:textAllCaps="false"
-                    android:textColor="#F87171"
+                    android:textColor="#D96C6C"
                     android:textSize="13sp" />
             </LinearLayout>
         </ScrollView>
@@ -987,7 +987,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:background="#F5121721"
+            android:background="#F51A1E26"
             android:clickable="true"
             android:orientation="vertical"
             android:padding="14dp"
@@ -1013,7 +1013,7 @@
                 <Button
                     android:id="@+id/btn_kb_paste"
                     android:layout_width="wrap_content"
-                    android:layout_height="30dp"
+                    android:layout_height="48dp"
                     android:layout_marginRight="8dp"
                     android:background="@drawable/bg_quick_chip"
                     android:paddingLeft="10dp"
@@ -1026,7 +1026,7 @@
                 <Button
                     android:id="@+id/btn_kb_close"
                     android:layout_width="wrap_content"
-                    android:layout_height="30dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/bg_pill_tab"
                     android:paddingLeft="12dp"
                     android:paddingRight="12dp"
@@ -1039,7 +1039,7 @@
             <com.aegis.remote.LiveEditText
                 android:id="@+id/edt_live_keyboard"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="48dp"
                 android:layout_marginBottom="10dp"
                 android:background="@drawable/bg_input_field"
                 android:hint="@string/kb_hint"
@@ -1049,7 +1049,7 @@
                 android:paddingRight="14dp"
                 android:singleLine="true"
                 android:textColor="@color/text_primary"
-                android:textColorHint="#64748B"
+                android:textColorHint="#A8ADB8"
                 android:textSize="14sp" />
 
             <LinearLayout
@@ -1167,7 +1167,7 @@
         android:id="@+id/bottom_nav_bar"
         android:layout_width="match_parent"
         android:layout_height="56dp"
-        android:background="#0D121B"
+        android:background="#12141A"
         android:gravity="center"
         android:orientation="horizontal"
         android:paddingTop="4dp"

@@ -3,6 +3,15 @@
 Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
 quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
 
+## 0.8.7 (Big Update: colores y app)
+
+- **Colores mas calmos en la TV:** una sola paleta. Fondo #12141A (no negro puro), superficie #1A1E26, borde #2A303B, texto #F2F0EB, secundario #A8ADB8, un solo acento coral #E07A5F; exito #6BBF8A, aviso #E3B341, error #D96C6C, info #6CA6D9. Los 4 temas (Aegis Classic, Esmeralda, Ambar Pro, Mono Grafito) tienen un solo acento y texto que se lee a 4,5:1 o mas. Fondos de seleccion grises en vez de azul marino.
+- El aviso "PIN apagado" es ambar (aviso), no rojo de alarma. Los botones del mando en la barra de ayuda van en un solo color.
+- **QR del APK:** en el Paso 5 del asistente ("Control remoto con el celular") los dos QR miden 180 px o mas y la direccion va debajo. La tarjeta "Control Remoto APK" del Inicio abre el APK directo (antes abria la pagina de inicio, que no tenia enlace al APK).
+- **Paginas web:** misma paleta; la pagina de inicio empieza con el boton "Descargar app AegisRemote (APK)" (ver `docs/handover/web_colores_087.md`).
+- App AegisRemote 1.2.3 (ver `docs/handover/apk_123.md`).
+- Incluye 0.8.6 (lista de resoluciones por pantalla).
+
 ## 0.8.6
 
 - **Lista de resoluciones con varias pantallas:** si solo hay una pantalla encendida (o "Solo segunda pantalla"), la lista trae los modos de ESA pantalla. Con "Ampliar", o "Solo pantalla principal" y otra conectada, primero se elige "Pantalla 1 (nombre) / Pantalla 2 (nombre)" (cada una con su resolucion actual) y luego sus modos. En "Duplicado" solo salen las resoluciones que comparten y avisa "Duplicado: misma resolucion en ambas". El titulo dice el nombre de la pantalla.

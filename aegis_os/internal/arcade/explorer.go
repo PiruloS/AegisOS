@@ -47,6 +47,7 @@ type ImportReport struct {
 	CopiedBios       int      `json:"copied_bios"`
 	Skipped          int      `json:"skipped"`
 	Failed           int      `json:"failed"`
+	Canceled         bool     `json:"canceled,omitempty"`
 	GamelistsCopied  int      `json:"gamelists_copied,omitempty"`
 	// Unclassified lists files whose console could not be told apart; they were not copied.
 	Unclassified []string `json:"unclassified,omitempty"`
@@ -740,9 +741,20 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 	}
 	_ = os.MkdirAll(repo.BiosDir(), 0o755)
 
+	run, berr := beginImport("explorer")
+	if berr != nil {
+		return ImportReport{}, berr
+	}
+	defer run.end()
+	run.countTree(cleanSrc, importCountWait)
+
 	rep := ImportReport{TargetRoot: destRomsRoot}
 	sysSeen := make(map[string]bool)
 	fail := func(name string, err error) {
+		if errors.Is(err, ErrImportCanceled) {
+			return
+		}
+		run.err(name, err)
 		rep.Failed++
 		if len(rep.Errors) < maxReportErrors {
 			rep.Errors = append(rep.Errors, name+": "+err.Error())
@@ -751,7 +763,7 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 
 	var handleItem func(p, hint string, depth int)
 	handleItem = func(p, hint string, depth int) {
-		if depth > 12 {
+		if depth > 12 || run.canceled.Load() {
 			return
 		}
 		st, err := os.Stat(p)
@@ -767,6 +779,7 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 			}
 			// A BIOS or emulator pack: take only its firmware, never its files as games.
 			if (isPackRoot(ents) || isBiosishDirName(strings.ToLower(filepath.Base(p))) || packTreeNames[strings.ToLower(filepath.Base(p))]) {
+				progPhase("bios", p)
 				pl := planPackTree(p)
 				for _, b := range pl.Bios {
 					res, berr := repo.InstallBiosAs(b.Src, b.Hint, b.As)
@@ -788,6 +801,7 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 						fail("Machines", errors.New(e))
 					}
 				}
+				progSkipTree(p)
 				return
 			}
 			nextHint := filepath.Base(p)
@@ -805,6 +819,9 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 			}
 			return
 		}
+
+		defer run.fileDone(st.Size())
+		progPhase("copiando", p)
 
 		// gamelist.xml (EmulationStation, Batocera, RetroPie) carries the players of each game: keep it beside the ROMs.
 		if strings.EqualFold(filepath.Base(p), "gamelist.xml") {
@@ -824,6 +841,7 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 		kind, sysKey := ClassifyFile(p, hint)
 		switch kind {
 		case "bios":
+			progPhase("bios", p)
 			dstBios := filepath.Join(repo.BiosDir(), filepath.Base(p))
 			res, berr := repo.InstallBios(p, filepath.Base(filepath.Dir(p)))
 			if berr != nil {
@@ -871,6 +889,7 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 			}
 		case "archive":
 			low := strings.ToLower(p)
+			progPhase("extrayendo", p)
 			if strings.HasSuffix(low, ".img.gz") || (strings.HasSuffix(low, ".img") && sysKey == "img") {
 				if ierr := importDiskImage(p, destRomsRoot, func(subDir string) {
 					handleItem(subDir, filepath.Base(subDir), 0)
@@ -915,6 +934,7 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 	}
 	handleItem(cleanSrc, parentHint, 0)
 
+	rep.Canceled = run.canceled.Load()
 	sort.Strings(rep.DetectedSystems)
 	repo.InvalidateCache()
 	if autoScrape && rep.ImportedRoms > 0 {

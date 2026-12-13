@@ -2,16 +2,16 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
         <shape android:shape="oval">
-            <solid android:color="#38BDF8" />
+            <solid android:color="#E07A5F" />
         </shape>
     </item>
     <item>
         <shape android:shape="oval">
             <gradient
                 android:angle="135"
-                android:startColor="#1E2738"
-                android:endColor="#131926" />
-            <stroke android:width="1dp" android:color="#27344A" />
+                android:startColor="#1A1E26"
+                android:endColor="#12141A" />
+            <stroke android:width="1dp" android:color="#2A303B" />
         </shape>
     </item>
 </selector>

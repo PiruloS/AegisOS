@@ -1,6 +1,10 @@
 package apps
 
-import "os"
+import (
+	"os"
+
+	"aegis/internal/webui"
+)
 
 func statFile(p string) (os.FileInfo, bool) {
 	fi, err := os.Stat(p)
@@ -13,31 +17,31 @@ func statFile(p string) (os.FileInfo, bool) {
 const themeEditorHTML = `<!doctype html><html lang='es'><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>Editor de Temas - Aegis OS</title>
-<style>
-body{background:#0B0E14;color:#F1F5F9;font-family:sans-serif;margin:0;padding:16px}
+<style>` + webui.Root + `
+body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:16px}
 .wrap{max-width:980px;margin:0 auto}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media(max-width:820px){.grid{grid-template-columns:1fr}}
-.card{background:#121721;border:1px solid #1F2838;border-radius:14px;padding:16px;margin-bottom:14px}
-h2,h3{margin:0 0 10px 0}.muted{color:#94A3B8;font-size:13px}
-a{color:#38BDF8}
-button{background:#38BDF8;color:#08101A;border:0;border-radius:8px;padding:9px 13px;font-weight:700;cursor:pointer;margin:4px 4px 0 0}
-button.sec{background:#1E293B;color:#F1F5F9;border:1px solid #334155}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:14px}
+h2,h3{margin:0 0 10px 0}.muted{color:var(--muted);font-size:13px}
+a{color:var(--accent)}
+button{background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;padding:9px 13px;font-weight:700;cursor:pointer;margin:4px 4px 0 0}
+button.sec{background:var(--surface);color:var(--text);border:1px solid var(--border)}
 button:disabled{opacity:.45;cursor:not-allowed}
-.field{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #1E293B}
+.field{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)}
 .field:last-child{border-bottom:0}
 .field label{font-size:14px}
-input[type=color]{width:54px;height:34px;border:1px solid #334155;border-radius:8px;background:#090D16;padding:2px}
-input[type=text]{width:100%;box-sizing:border-box;padding:9px;border-radius:8px;border:1px solid #2A354A;background:#090D16;color:#F1F5F9}
+input[type=color]{width:54px;height:34px;border:1px solid var(--border);border-radius:8px;background:var(--bg);padding:2px}
+input[type=text]{width:100%;box-sizing:border-box;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)}
 input[type=range]{width:100%}
 .check{display:flex;justify-content:space-between;font-size:14px;padding:4px 0}
-.ok{color:#34D399}.bad{color:#F87171}
+.ok{color:var(--ok)}.bad{color:var(--err)}
 #msg{min-height:20px;margin-top:8px;font-size:14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{display:flex;align-items:center;gap:8px;background:#0F1522;border:1px solid #2A354A;border-radius:10px;padding:8px 10px;cursor:pointer;color:#F1F5F9;font-weight:600}
+.chip{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 10px;cursor:pointer;color:var(--text);font-weight:600}
 .sw{display:inline-block;width:14px;height:14px;border-radius:4px}
 /* picture of the TV home screen */
-#tv{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;border:1px solid #334155;font-size:11px}
+#tv{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;border:1px solid var(--border);font-size:11px}
 #tv .top{position:absolute;left:4%;top:5%;right:4%;display:flex;gap:6px;align-items:center}
 #tv .pill{padding:3px 10px;border-radius:99px;border:1px solid}
 #tv .clock{margin-left:auto}
@@ -79,8 +83,8 @@ input[type=range]{width:100%}
   <div class='card'><h3>Fondos por consola</h3>
    <div class='field'><label for='bps'>Cada consola con su fondo</label><input type='checkbox' id='bps'></div>
    <div class='muted'>Sin imagen propia, la consola usa el fondo arcade con su color.</div>
-   <select id='sys' style='width:100%;margin:8px 0;padding:9px;border-radius:8px;background:#090D16;color:#F1F5F9;border:1px solid #2A354A'></select>
-   <div id='sysPrev' style='aspect-ratio:16/9;border-radius:10px;border:1px solid #334155;background-size:cover;background-position:center'></div>
+   <select id='sys' style='width:100%;margin:8px 0;padding:9px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border)'></select>
+   <div id='sysPrev' style='aspect-ratio:16/9;border-radius:10px;border:1px solid var(--border);background-size:cover;background-position:center'></div>
    <input type='file' id='sysFile' accept='image/png,image/jpeg' style='margin-top:8px'>
    <div><button class='sec' id='sysUp'>Subir imagen</button><button class='sec' id='sysDel'>Quitar imagen</button></div></div>
   <div class='card'><h3>Tamano de la interfaz</h3>
@@ -96,14 +100,14 @@ var SURF=['card_bg','panel_bg','pill_bg'];
 var S=null, cur={}, alpha={}, timer=null;
 function $(id){return document.getElementById(id)}
 function msg(t,ok){var m=$('msg');m.textContent=t;m.className=ok?'ok':'bad'}
-function hex6(h){return (h||'#000000').slice(0,7)}
+function hex6(h){return (h||'#12141A').slice(0,7)}
 function aHex(h){return h&&h.length===9?h.slice(7,9):''}
 function rgba(h){var r=parseInt(h.slice(1,3),16),g=parseInt(h.slice(3,5),16),b=parseInt(h.slice(5,7),16);
  var a=h.length===9?parseInt(h.slice(7,9),16)/255:1;return 'rgba('+r+','+g+','+b+','+a.toFixed(3)+')'}
 function lum(h){function f(x){x/=255;return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4)}
  return 0.2126*f(parseInt(h.slice(1,3),16))+0.7152*f(parseInt(h.slice(3,5),16))+0.0722*f(parseInt(h.slice(5,7),16))}
 function cr(a,b){var x=lum(a),y=lum(b);if(x<y){var t=x;x=y;y=t}return (x+0.05)/(y+0.05)}
-function textOn(h){return cr(S.text,h)>=cr('#070e18',h)?S.text:'#070e18'}
+function textOn(h){return cr(S.text,h)>=cr('#12141A',h)?S.text:'#12141A'}
 function full(){var o={name:$('name').value.trim()};KEYS.forEach(function(k){o[k[0]]=hex6($('c_'+k[0]).value)+(alpha[k[0]]||'')});return o}
 function load(t){var e={};KEYS.forEach(function(k){e[k[0]]=(t&&t[k[0]])||S.defaults[k[0]]});
  $('name').value=(t&&t.name)||'';

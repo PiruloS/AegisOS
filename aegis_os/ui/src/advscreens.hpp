@@ -33,7 +33,7 @@ inline void draw_choice(SDL_Renderer* ren, const ChoiceList& c, const Fonts& f, 
     max_vis = std::min(max_vis, n);
     int bw = std::min(width - px(40), px(560)), bh = head + max_vis * step + foot;
     SDL_Rect box{(width - bw) / 2, std::max(px(10), (height - bh) / 2), bw, bh};
-    blit_rounded_box(ren, box, px(16), Color{14, 22, 38, 250}, ARCADE_BLUE, 2, false);
+    blit_rounded_box(ren, box, px(16), Color{42, 48, 59, 250}, ARCADE_BLUE, 2, false);
     blit_text(ren, f.mid, c.title, TEXT, box.x + px(24), box.y + px(14), false, {}, box.w - px(48));
     int first = 0;
     if (c.idx >= max_vis) first = c.idx - max_vis + 1;
@@ -41,7 +41,7 @@ inline void draw_choice(SDL_Renderer* ren, const ChoiceList& c, const Fonts& f, 
     for (int i = first; i < n && i < first + max_vis; ++i) {
         const bool sel = (i == c.idx);
         SDL_Rect rr{box.x + px(16), y, box.w - px(32), row_h};
-        blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 240} : PILL_BG, sel ? ARCADE_BLUE : CARD_BORDER, sel ? 2 : 1, false);
+        blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 240} : PILL_BG, sel ? ARCADE_BLUE : CARD_BORDER, sel ? 2 : 1, false);
         if (add_zone) add_zone(rr, i);
         blit_text(ren, f.small, std::string(i == c.cur ? "* " : "  ") + c.labels[size_t(i)], sel ? TEXT : MUTED, rr.x + px(14), rr.y + px(8), false, {}, rr.w - px(28));
         y += step;
@@ -87,7 +87,7 @@ inline void draw(SDL_Renderer* ren, const Page& pg, const Fonts& f, SDL_Rect mr,
         const backupui::Item& it = items[size_t(i)];
         bool sel = (i == pg.foc);
         SDL_Rect rr{mx, my, w, row_h};
-        blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 240} : PILL_BG, sel ? ARCADE_BLUE : CARD_BORDER, sel ? 2 : 1, false);
+        blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 240} : PILL_BG, sel ? ARCADE_BLUE : CARD_BORDER, sel ? 2 : 1, false);
         if (add_zone) add_zone(rr, i);
         blit_text(ren, f.small, it.label, it.dim ? MUTED : TEXT, rr.x + px(14), rr.y + px(9), false, {}, rr.w * 55 / 100);
         if (!it.value.empty()) {
@@ -119,7 +119,7 @@ inline void draw_countdown(SDL_Renderer* ren, const Countdown& c, const Fonts& f
     SDL_RenderFillRect(ren, &all);
     int bw = std::min(width - px(40), px(760)), bh = px(250);
     SDL_Rect box{(width - bw) / 2, (height - bh) / 2, bw, bh};
-    blit_rounded_box(ren, box, px(18), Color{14, 22, 38, 250}, STREAM_RED, 3, false);
+    blit_rounded_box(ren, box, px(18), Color{42, 48, 59, 250}, STREAM_RED, 3, false);
     blit_text(ren, f.big, c.title(), TEXT, 0, 0, true, SDL_Rect{box.x, box.y + px(26), box.w, px(50)});
     blit_text(ren, f.big, c.line(), GOLD_FAV, 0, 0, true, SDL_Rect{box.x, box.y + px(92), box.w, px(60)});
     if (!c.blocked_text().empty()) {

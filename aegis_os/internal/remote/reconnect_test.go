@@ -2,6 +2,7 @@ package remote
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,9 @@ func TestPingAnswersAndReconnectKeepsThePlayerNumber(t *testing.T) {
 	if d.player == 1 || d.player == 2 || d.player == 0 {
 		t.Fatalf("a taken number must not be given twice, got %d", d.player)
 	}
+	// Phones 1 and 2 must stay open to the end: if the GC collects an unused client, its socket closes and slot 1 frees (the old flake).
+	runtime.KeepAlive(a)
+	runtime.KeepAlive(c)
 }
 
 func connectPadWith(t *testing.T, srv *Server, extra string) *padClient {

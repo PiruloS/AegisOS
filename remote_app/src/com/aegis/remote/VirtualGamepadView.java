@@ -223,9 +223,9 @@ public class VirtualGamepadView extends View {
     private String hudBadge = "ARCADE 6-BTN  •  J1";
 
     // Colores por jugador: J1 Rojo, J2 Azul, J3 Verde, J4 Amarillo
-    private int playerAccent = 0xFFEF4444;
-    private int playerDark = 0xFF991B1B;
-    private int playerRim = 0xFFFCA5A5;
+    private int playerAccent = 0xFFE07A5F;
+    private int playerDark = 0xFF9A4A38;
+    private int playerRim = 0xFFF0B4A4;
 
     private LeftControlMode leftMode = LeftControlMode.ARCADE_STICK;
     private float dpadCx;
@@ -366,29 +366,29 @@ public class VirtualGamepadView extends View {
     private void updatePlayerPalette() {
         switch (playerSlot) {
             case 2: // Azul
-                playerAccent = 0xFF3B82F6;
-                playerDark = 0xFF1E40AF;
-                playerRim = 0xFF93C5FD;
+                playerAccent = 0xFF6CA6D9;
+                playerDark = 0xFF3E6A91;
+                playerRim = 0xFFA9CBEA;
                 break;
             case 3: // Verde
-                playerAccent = 0xFF22C55E;
-                playerDark = 0xFF15803D;
-                playerRim = 0xFF86EFAC;
+                playerAccent = 0xFF6BBF8A;
+                playerDark = 0xFF3F7A57;
+                playerRim = 0xFFA9DDBE;
                 break;
             case 4: // Amarillo
-                playerAccent = 0xFFFACC15;
-                playerDark = 0xFFA16207;
-                playerRim = 0xFFFEF08A;
+                playerAccent = 0xFFE3B341;
+                playerDark = 0xFF8F6E1C;
+                playerRim = 0xFFF0D58C;
                 break;
             case 1: // Rojo
-                playerAccent = 0xFFEF4444;
-                playerDark = 0xFF991B1B;
-                playerRim = 0xFFFCA5A5;
+                playerAccent = 0xFFE07A5F;
+                playerDark = 0xFF9A4A38;
+                playerRim = 0xFFF0B4A4;
                 break;
             default: // Sin slot libre
-                playerAccent = 0xFF94A3B8;
-                playerDark = 0xFF334155;
-                playerRim = 0xFFCBD5E1;
+                playerAccent = 0xFFA8ADB8;
+                playerDark = 0xFF4A505C;
+                playerRim = 0xFFF2F0EB;
                 break;
         }
     }
@@ -636,17 +636,17 @@ public class VirtualGamepadView extends View {
                 float anchorX = cx - r * 0.15f;
                 // Curva Viewlix ergonomica: fila superior LP / MP / HP, fila inferior LK / MK / HK
                 addCircle(BTN_NORTH, "LP", anchorX - stepX, cy - rowGap * 0.44f, r,
-                        0xFF38BDF8, 0xFF0369A1, 0xFF7DD3FC, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_WEST, "MP", anchorX, cy - rowGap * 0.58f, r,
-                        0xFFFBBF24, 0xFFB45309, 0xFFFDE68A, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_TR, "HP", anchorX + stepX, cy - rowGap * 0.52f, r,
-                        0xFFF87171, 0xFFB91C1C, 0xFFFCA5A5, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_SOUTH, "LK", anchorX - stepX, cy + rowGap * 0.54f, r,
-                        0xFF34D399, 0xFF047857, 0xFF6EE7B7, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_EAST, "MK", anchorX, cy + rowGap * 0.40f, r,
-                        0xFFC084FC, 0xFF7E22CE, 0xFFE9D5FF, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_TL, "HK", anchorX + stepX, cy + rowGap * 0.46f, r,
-                        0xFFFB923C, 0xFFC2410C, 0xFFFED7AA, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 break;
             }
             case NEOGEO: {
@@ -654,13 +654,13 @@ public class VirtualGamepadView extends View {
                 float stepX = r * 2.25f;
                 float startX = cx - stepX * 1.45f;
                 addCircle(BTN_SOUTH, "A", startX, cy + r * 0.95f, r,
-                        0xFFEF4444, 0xFF991B1B, 0xFFFCA5A5, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_EAST, "B", startX + stepX, cy - r * 0.05f, r,
-                        0xFFFACC15, 0xFFA16207, 0xFFFEF08A, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_NORTH, "C", startX + stepX * 2f, cy - r * 0.55f, r,
-                        0xFF22C55E, 0xFF15803D, 0xFF86EFAC, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_WEST, "D", startX + stepX * 3f, cy - r * 0.25f, r,
-                        0xFF3B82F6, 0xFF1D4ED8, 0xFF93C5FD, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 break;
             }
             case GENESIS: {
@@ -670,25 +670,25 @@ public class VirtualGamepadView extends View {
                 float rowGap = rBig * 2.75f;
                 float anchorX = cx - rBig * 0.12f;
                 addCircle(BTN_TL, "X", anchorX - stepX, cy - rowGap * 0.44f, rSm,
-                        0xFF475569, 0xFF1E293B, 0xFF94A3B8, playerAccent, 0xFFF1F5F9, PsSymbol.NONE, false);
+                        0xFF1A1E26, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_WEST, "Y", anchorX, cy - rowGap * 0.58f, rSm,
-                        0xFF475569, 0xFF1E293B, 0xFF94A3B8, playerAccent, 0xFFF1F5F9, PsSymbol.NONE, false);
+                        0xFF1A1E26, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_TR, "Z", anchorX + stepX, cy - rowGap * 0.52f, rSm,
-                        0xFF475569, 0xFF1E293B, 0xFF94A3B8, playerAccent, 0xFFF1F5F9, PsSymbol.NONE, false);
+                        0xFF1A1E26, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
 
                 addCircle(BTN_NORTH, "A", anchorX - stepX, cy + rowGap * 0.50f, rBig,
-                        playerAccent, playerDark, playerRim, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        playerAccent, playerDark, playerRim, playerAccent, 0xFF12141A, PsSymbol.NONE, false);
                 addCircle(BTN_SOUTH, "B", anchorX, cy + rowGap * 0.32f, rBig,
-                        playerAccent, playerDark, playerRim, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        playerAccent, playerDark, playerRim, playerAccent, 0xFF12141A, PsSymbol.NONE, false);
                 addCircle(BTN_EAST, "C", anchorX + stepX, cy + rowGap * 0.22f, rBig,
-                        playerAccent, playerDark, playerRim, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        playerAccent, playerDark, playerRim, playerAccent, 0xFF12141A, PsSymbol.NONE, false);
                 break;
             }
             case NES: {
                 float r = btnR * 1.15f;
                 float dx = r * 1.38f;
                 float dy = r * 0.32f;
-                int txt = (playerSlot == 4) ? 0xFF0F172A : 0xFFFFFFFF;
+                int txt = 0xFF12141A;
                 addCircle(BTN_SOUTH, "B", cx - dx, cy + dy + r * 0.35f, r,
                         playerAccent, playerDark, playerRim, playerAccent, txt, PsSymbol.NONE, false);
                 addCircle(BTN_EAST, "A", cx + dx, cy - dy + r * 0.35f, r,
@@ -696,9 +696,9 @@ public class VirtualGamepadView extends View {
                 // Botones Turbo encima de B y A
                 float tr = r * 0.66f;
                 addCircle(BTN_SOUTH, "B-T", cx - dx, cy + dy - r * 1.55f, tr,
-                        0xFF1F2937, 0xFF0F172A, playerRim, playerAccent, playerRim, PsSymbol.NONE, true);
+                        0xFF1A1E26, 0xFF12141A, playerRim, playerAccent, playerRim, PsSymbol.NONE, true);
                 addCircle(BTN_EAST, "A-T", cx + dx, cy - dy - r * 1.55f, tr,
-                        0xFF1F2937, 0xFF0F172A, playerRim, playerAccent, playerRim, PsSymbol.NONE, true);
+                        0xFF1A1E26, 0xFF12141A, playerRim, playerAccent, playerRim, PsSymbol.NONE, true);
                 break;
             }
             case GBA:
@@ -716,7 +716,7 @@ public class VirtualGamepadView extends View {
                     lblLeft = "A";
                     lblRight = "B";
                 }
-                int txt = (playerSlot == 4) ? 0xFF0F172A : 0xFFFFFFFF;
+                int txt = 0xFF12141A;
                 addCircle(BTN_SOUTH, lblLeft, cx - dx, cy + dy, r,
                         playerAccent, playerDark, playerRim, playerAccent, txt, PsSymbol.NONE, false);
                 addCircle(BTN_EAST, lblRight, cx + dx, cy - dy, r,
@@ -726,15 +726,15 @@ public class VirtualGamepadView extends View {
             case N64: {
                 float sp = spread * 0.96f;
                 addCircle(BTN_SOUTH, "A", cx - sp * 0.45f, cy + sp * 0.65f, btnR * 1.05f,
-                        0xFF3B82F6, 0xFF1D4ED8, 0xFF93C5FD, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_EAST, "B", cx - sp * 0.95f, cy - sp * 0.20f, btnR * 0.98f,
-                        0xFF22C55E, 0xFF15803D, 0xFF86EFAC, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_WEST, "C^", cx + sp * 0.45f, cy - sp * 0.85f, btnR * 0.78f,
-                        0xFFFACC15, 0xFFA16207, 0xFFFEF08A, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_NORTH, "C<", cx + sp * 0.10f, cy - sp * 0.05f, btnR * 0.78f,
-                        0xFFFACC15, 0xFFA16207, 0xFFFEF08A, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_TR2, "Cv", cx + sp * 0.95f, cy + sp * 0.30f, btnR * 0.78f,
-                        0xFFFACC15, 0xFFA16207, 0xFFFEF08A, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 break;
             }
             case DREAMCAST:
@@ -742,18 +742,18 @@ public class VirtualGamepadView extends View {
             case MSX: {
                 float sp = spread * 0.96f;
                 addCircle(BTN_WEST, (profile == ConsoleProfile.MSX) ? "2" : "Y", cx, cy - sp, btnR,
-                        0xFF60A5FA, 0xFF1D4ED8, 0xFF93C5FD, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_NORTH, (profile == ConsoleProfile.MSX) ? "1" : "X", cx - sp, cy, btnR,
-                        0xFF4ADE80, 0xFF15803D, 0xFF86EFAC, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_EAST, (profile == ConsoleProfile.MSX) ? "F2" : "B", cx + sp, cy, btnR,
-                        0xFFF87171, 0xFFB91C1C, 0xFFFCA5A5, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_SOUTH, (profile == ConsoleProfile.MSX) ? "F1" : "A", cx, cy + sp, btnR,
-                        0xFFFACC15, 0xFFB45309, 0xFFFEF08A, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 break;
             }
             case ATARI: {
                 float r = btnR * 1.48f;
-                int txt = (playerSlot == 4) ? 0xFF0F172A : 0xFFFFFFFF;
+                int txt = 0xFF12141A;
                 addCircle(BTN_SOUTH, "FIRE", cx, cy, r,
                         playerAccent, playerDark, playerRim, playerAccent, txt, PsSymbol.NONE, false);
                 break;
@@ -762,26 +762,26 @@ public class VirtualGamepadView extends View {
             case PS1: {
                 float sp = spread * 0.96f;
                 addCircle(BTN_WEST, "", cx, cy - sp, btnR,
-                        0xFF1E293B, 0xFF0F172A, 0xFF34D399, playerAccent, 0xFF34D399, PsSymbol.TRIANGLE, false);
+                        0xFF1A1E26, 0xFF12141A, 0xFFF2F0EB, playerAccent, 0xFFF2F0EB, PsSymbol.TRIANGLE, false);
                 addCircle(BTN_NORTH, "", cx - sp, cy, btnR,
-                        0xFF1E293B, 0xFF0F172A, 0xFFF472B6, playerAccent, 0xFFF472B6, PsSymbol.SQUARE, false);
+                        0xFF1A1E26, 0xFF12141A, 0xFFF2F0EB, playerAccent, 0xFFF2F0EB, PsSymbol.SQUARE, false);
                 addCircle(BTN_EAST, "", cx + sp, cy, btnR,
-                        0xFF1E293B, 0xFF0F172A, 0xFFF87171, playerAccent, 0xFFF87171, PsSymbol.CIRCLE, false);
+                        0xFF1A1E26, 0xFF12141A, 0xFFF2F0EB, playerAccent, 0xFFF2F0EB, PsSymbol.CIRCLE, false);
                 addCircle(BTN_SOUTH, "", cx, cy + sp, btnR,
-                        0xFF1E293B, 0xFF0F172A, 0xFF38BDF8, playerAccent, 0xFF38BDF8, PsSymbol.CROSS, false);
+                        0xFF1A1E26, 0xFF12141A, 0xFFF2F0EB, playerAccent, 0xFFF2F0EB, PsSymbol.CROSS, false);
                 break;
             }
             case SNES:
             default: {
                 float sp = spread * 0.96f;
                 addCircle(BTN_WEST, "X", cx, cy - sp, btnR,
-                        0xFF60A5FA, 0xFF1D4ED8, 0xFF93C5FD, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_NORTH, "Y", cx - sp, cy, btnR,
-                        0xFF4ADE80, 0xFF15803D, 0xFF86EFAC, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_EAST, "A", cx + sp, cy, btnR,
-                        0xFFF87171, 0xFFB91C1C, 0xFFFCA5A5, playerAccent, 0xFFFFFFFF, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 addCircle(BTN_SOUTH, "B", cx, cy + sp, btnR,
-                        0xFFFACC15, 0xFFB45309, 0xFFFEF08A, playerAccent, 0xFF0F172A, PsSymbol.NONE, false);
+                        0xFF2A303B, 0xFF1A1E26, 0xFFA8ADB8, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
                 break;
             }
         }
@@ -800,13 +800,13 @@ public class VirtualGamepadView extends View {
     }
 
     private void addShoulder(int code, String label, float cx, float cy, float w, float h) {
-        addPill(code, label, cx, cy, w, h, 0xFF1E293B, 0xFF0F172A, playerAccent, playerAccent);
+        addPill(code, label, cx, cy, w, h, 0xFF1A1E26, 0xFF12141A, playerAccent, playerAccent);
     }
 
     private void addSystemPill(int code, String label, float cx, float cy, float w, float h, boolean highlight) {
-        int rim = highlight ? playerAccent : (code == BTN_MODE ? 0xFF38BDF8 : 0xFF64748B);
-        int txt = highlight ? playerRim : (code == BTN_MODE ? 0xFF38BDF8 : 0xFFCBD5E1);
-        addPill(code, label, cx, cy, w, h, 0xFF182234, 0xFF0E1420, rim, txt);
+        int rim = highlight ? playerAccent : (code == BTN_MODE ? 0xFFE07A5F : 0xFF2A303B);
+        int txt = highlight ? playerRim : (code == BTN_MODE ? 0xFFE07A5F : 0xFFA8ADB8);
+        addPill(code, label, cx, cy, w, h, 0xFF1A1E26, 0xFF12141A, rim, txt);
     }
 
     private void addPill(int code, String label, float cx, float cy, float w, float h,
@@ -840,10 +840,10 @@ public class VirtualGamepadView extends View {
         rStickCy = landscape ? h * 0.80f : h * 0.84f;
         float clickR = rStickRadius * 0.30f;
         addCircle(BTN_THUMBR, "R3", rStickCx + rStickRadius * 1.45f, rStickCy, clickR,
-                0xFF1E293B, 0xFF0F172A, playerRim, playerAccent, 0xFFF1F5F9, PsSymbol.NONE, false);
+                0xFF1A1E26, 0xFF12141A, playerRim, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
         if (leftMode == LeftControlMode.DUAL_PS1) {
             addCircle(BTN_THUMBL, "L3", stickCx - stickRadius * 1.45f, stickCy, clickR,
-                    0xFF1E293B, 0xFF0F172A, playerRim, playerAccent, 0xFFF1F5F9, PsSymbol.NONE, false);
+                    0xFF1A1E26, 0xFF12141A, playerRim, playerAccent, 0xFFF2F0EB, PsSymbol.NONE, false);
         }
     }
 
@@ -1120,19 +1120,19 @@ public class VirtualGamepadView extends View {
 
     private void drawEditOverlay(Canvas canvas, int w, int h) {
         paintSubText.setTextSize(Math.max(24f, h * 0.028f));
-        paintSubText.setColor(0xFF94A3B8);
+        paintSubText.setColor(0xFFA8ADB8);
         if (editHintText == null) editHintText = getContext().getString(R.string.edit_overlay);
         canvas.drawText(editHintText, w * 0.5f, h * 0.075f, paintSubText);
         if (selectedKey == null) return;
         RectF r = elementBounds(selectedKey);
         r.inset(-10f, -10f);
         paintStroke.setStrokeWidth(4f);
-        paintStroke.setColor(0xFFFACC15);
+        paintStroke.setColor(0xFFE3B341);
         canvas.drawRoundRect(r, 18f, 18f, paintStroke);
     }
 
     private void drawRightStick(Canvas canvas) {
-        paintFill.setColor(0xFF0E1420);
+        paintFill.setColor(0xFF12141A);
         canvas.drawCircle(rStickCx, rStickCy, rStickRadius * 1.12f, paintFill);
         paintStroke.setStrokeWidth(2.8f);
         paintStroke.setColor(withAlpha(playerAccent, 130));
@@ -1143,7 +1143,7 @@ public class VirtualGamepadView extends View {
         paintShadow.setColor(0x55000000);
         canvas.drawCircle(rKnobX, rKnobY + 4f, knobR, paintShadow);
         paintGrad.setShader(gradRKnob.get(rKnobX - knobR * 0.25f, rKnobY - knobR * 0.25f, knobR * 1.1f,
-                0xFF334155, 0xFF151D2B));
+                0xFF2A303B, 0xFF1A1E26));
         canvas.drawCircle(rKnobX, rKnobY, knobR, paintGrad);
         paintGrad.setShader(null);
         paintStroke.setStrokeWidth(3f);
@@ -1254,16 +1254,16 @@ public class VirtualGamepadView extends View {
 
     private void drawChassis(Canvas canvas, int w, int h) {
         float rad = Math.min(w, h) * 0.085f;
-        paintFill.setColor(0xFF0E1420);
+        paintFill.setColor(0xFF12141A);
         canvas.drawRoundRect(shellOuter, rad, rad, paintFill);
         paintStroke.setStrokeWidth(3.5f);
         paintStroke.setColor(withAlpha(playerAccent, 140));
         canvas.drawRoundRect(shellOuter, rad, rad, paintStroke);
 
-        paintFill.setColor(0xFF0A0E17);
+        paintFill.setColor(0xFF12141A);
         canvas.drawRoundRect(shellInner, rad * 0.78f, rad * 0.78f, paintFill);
         paintStroke.setStrokeWidth(2f);
-        paintStroke.setColor(0xFF1F2B3E);
+        paintStroke.setColor(0xFF2A303B);
         canvas.drawRoundRect(shellInner, rad * 0.78f, rad * 0.78f, paintStroke);
 
         if (w > h && !hudBadge.isEmpty()) {
@@ -1273,14 +1273,14 @@ public class VirtualGamepadView extends View {
             float cy = shellInner.top + pillH * 0.75f;
             RectF r = hudPill;
             r.set(cx - pillW * 0.5f, cy - pillH * 0.5f, cx + pillW * 0.5f, cy + pillH * 0.5f);
-            paintFill.setColor(0xFF121A28);
+            paintFill.setColor(0xFF1A1E26);
             canvas.drawRoundRect(r, pillH * 0.5f, pillH * 0.5f, paintFill);
             paintStroke.setStrokeWidth(2.2f);
             paintStroke.setColor(withAlpha(playerAccent, 180));
             canvas.drawRoundRect(r, pillH * 0.5f, pillH * 0.5f, paintStroke);
 
             paintSubText.setTextSize(pillH * 0.44f);
-            paintSubText.setColor(0xFFF1F5F9);
+            paintSubText.setColor(0xFFF2F0EB);
             Paint.FontMetrics fm = paintSubText.getFontMetrics();
             canvas.drawText(hudBadge, cx, cy - (fm.ascent + fm.descent) * 0.5f, paintSubText);
         }
@@ -1296,20 +1296,20 @@ public class VirtualGamepadView extends View {
             else octPath.lineTo(px, py);
         }
         octPath.close();
-        paintFill.setColor(0xFF121A29);
+        paintFill.setColor(0xFF1A1E26);
         canvas.drawPath(octPath, paintFill);
         paintStroke.setStrokeWidth(3f);
         paintStroke.setColor(withAlpha(playerAccent, 145));
         canvas.drawPath(octPath, paintStroke);
 
-        paintFill.setColor(0xFF0A0E17);
+        paintFill.setColor(0xFF12141A);
         canvas.drawCircle(dpadCx, dpadCy, dpadRadius * 0.84f, paintFill);
         paintStroke.setStrokeWidth(2f);
-        paintStroke.setColor(0xFF28354B);
+        paintStroke.setColor(0xFF2A303B);
         canvas.drawCircle(dpadCx, dpadCy, dpadRadius * 0.84f, paintStroke);
 
         // Guardapolvo y mastil segun curHatX / curHatY
-        paintFill.setColor(0xFF1E293B);
+        paintFill.setColor(0xFF1A1E26);
         canvas.drawCircle(dpadCx, dpadCy, dpadRadius * 0.30f, paintFill);
         float offX = curHatX * dpadRadius * 0.34f;
         float offY = curHatY * dpadRadius * 0.34f;
@@ -1317,7 +1317,7 @@ public class VirtualGamepadView extends View {
         float by = dpadCy + offY;
 
         paintStroke.setStrokeWidth(Math.max(8f, dpadRadius * 0.11f));
-        paintStroke.setColor(0xFFCBD5E1);
+        paintStroke.setColor(0xFFA8ADB8);
         canvas.drawLine(dpadCx, dpadCy, bx, by, paintStroke);
 
         float ballR = dpadRadius * 0.42f;
@@ -1334,17 +1334,17 @@ public class VirtualGamepadView extends View {
     }
 
     private void drawDpad(Canvas canvas, boolean segmented, boolean circularDisc) {
-        paintFill.setColor(0xFF0E1420);
+        paintFill.setColor(0xFF12141A);
         canvas.drawCircle(dpadCx, dpadCy, dpadRadius * 1.12f, paintFill);
         paintStroke.setStrokeWidth(3f);
         paintStroke.setColor(withAlpha(playerAccent, 130));
         canvas.drawCircle(dpadCx, dpadCy, dpadRadius * 1.12f, paintStroke);
 
         if (circularDisc) {
-            paintFill.setColor(0xFF1A2334);
+            paintFill.setColor(0xFF1A1E26);
             canvas.drawCircle(dpadCx, dpadCy, dpadRadius * 0.95f, paintFill);
             paintStroke.setStrokeWidth(2.5f);
-            paintStroke.setColor(0xFF334155);
+            paintStroke.setColor(0xFF2A303B);
             canvas.drawCircle(dpadCx, dpadCy, dpadRadius * 0.95f, paintStroke);
         }
 
@@ -1367,14 +1367,14 @@ public class VirtualGamepadView extends View {
                 RectF r = segRect;
                 r.set(dpadCx + dirX[i] - sz, dpadCy + dirY[i] - sz,
                         dpadCx + dirX[i] + sz, dpadCy + dirY[i] + sz);
-                paintFill.setColor(dirAct[i] ? withAlpha(playerAccent, 90) : 0xFF1D273A);
+                paintFill.setColor(dirAct[i] ? withAlpha(playerAccent, 90) : 0xFF1A1E26);
                 canvas.drawRoundRect(r, corner, corner, paintFill);
                 paintStroke.setStrokeWidth(2.5f);
-                paintStroke.setColor(dirAct[i] ? playerRim : 0xFF3E4E68);
+                paintStroke.setColor(dirAct[i] ? playerRim : 0xFF2A303B);
                 canvas.drawRoundRect(r, corner, corner, paintStroke);
             }
         } else {
-            paintFill.setColor(0xFF1E283B);
+            paintFill.setColor(0xFF1A1E26);
             RectF hBar = armH;
             RectF vBar = armV;
             hBar.set(dpadCx - armLen, dpadCy - armHalf, dpadCx + armLen, dpadCy + armHalf);
@@ -1383,7 +1383,7 @@ public class VirtualGamepadView extends View {
             canvas.drawRoundRect(vBar, corner, corner, paintFill);
 
             paintStroke.setStrokeWidth(2.5f);
-            paintStroke.setColor(0xFF3E4E68);
+            paintStroke.setColor(0xFF2A303B);
             canvas.drawRoundRect(hBar, corner, corner, paintStroke);
             canvas.drawRoundRect(vBar, corner, corner, paintStroke);
             canvas.drawRect(dpadCx - armHalf + 2f, dpadCy - armHalf + 2f,
@@ -1398,7 +1398,7 @@ public class VirtualGamepadView extends View {
         drawTri(canvas, dpadCx - off, dpadCy, tri, 2, curHatX < 0);
         drawTri(canvas, dpadCx + off, dpadCy, tri, 3, curHatX > 0);
 
-        paintFill.setColor(0xFF0E1420);
+        paintFill.setColor(0xFF12141A);
         canvas.drawCircle(dpadCx, dpadCy, armHalf * 0.45f, paintFill);
     }
 
@@ -1427,7 +1427,7 @@ public class VirtualGamepadView extends View {
     }
 
     private void drawAnalogStick(Canvas canvas) {
-        paintFill.setColor(0xFF0E1420);
+        paintFill.setColor(0xFF12141A);
         canvas.drawCircle(stickCx, stickCy, stickRadius * 1.12f, paintFill);
         paintStroke.setStrokeWidth(2.8f);
         paintStroke.setColor(withAlpha(playerAccent, 130));
@@ -1439,7 +1439,7 @@ public class VirtualGamepadView extends View {
         canvas.drawCircle(stickKnobX, stickKnobY + 4f, knobR, paintShadow);
 
         paintGrad.setShader(gradStickKnob.get(stickKnobX - knobR * 0.25f, stickKnobY - knobR * 0.25f, knobR * 1.1f,
-                0xFF334155, 0xFF151D2B));
+                0xFF2A303B, 0xFF1A1E26));
         canvas.drawCircle(stickKnobX, stickKnobY, knobR, paintGrad);
         paintGrad.setShader(null);
 
@@ -1452,7 +1452,7 @@ public class VirtualGamepadView extends View {
         boolean down = b.pressCount > 0;
         if (b.shape == BtnShape.CIRCLE) {
             // Anillo exterior con borde del jugador
-            paintFill.setColor(0xFF0C121E);
+            paintFill.setColor(0xFF12141A);
             canvas.drawCircle(b.cx, b.cy, b.radius * 1.10f, paintFill);
             paintStroke.setStrokeWidth(2.2f);
             paintStroke.setColor(withAlpha(b.outerRingColor, down ? 255 : 135));
@@ -1470,7 +1470,7 @@ public class VirtualGamepadView extends View {
             canvas.drawCircle(b.cx, b.cy, b.radius * 0.94f, paintStroke);
 
             if (b.psSymbol != PsSymbol.NONE) {
-                drawPsSymbol(canvas, b, down ? 0xFFFFFFFF : b.rimColor);
+                drawPsSymbol(canvas, b, down ? 0xFFF2F0EB : b.rimColor);
             } else {
                 paintText.setTextSize(b.radius * (b.label.length() > 2 ? 0.50f : 0.68f));
                 paintText.setColor(b.textColor);
@@ -1493,7 +1493,7 @@ public class VirtualGamepadView extends View {
             canvas.drawRoundRect(b.bounds, rad, rad, paintStroke);
 
             paintSubText.setTextSize(b.bounds.height() * 0.38f);
-            paintSubText.setColor(down ? 0xFF08101A : b.textColor);
+            paintSubText.setColor(down ? 0xFF12141A : b.textColor);
             Paint.FontMetrics fm = paintSubText.getFontMetrics();
             float textY = b.bounds.centerY() - (fm.ascent + fm.descent) * 0.5f;
             canvas.drawText(b.label, b.bounds.centerX(), textY, paintSubText);

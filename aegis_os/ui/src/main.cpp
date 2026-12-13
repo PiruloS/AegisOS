@@ -2,6 +2,8 @@
 #include "displayfit.hpp"
 #include "choicelist.hpp"
 #include "reslist.hpp"
+#include "qrlayout.hpp"
+#include "importui.hpp"
 #include "advscreens.hpp"
 #include "retrologic.hpp"
 #include "syslogic.hpp"
@@ -1131,24 +1133,24 @@ int main(int argc, char** argv) {
         pill_blue_tex = aegis::make_rounded_box(ren, m.pill_w, m.pill_h, m.pill_h / 2, Color{pal.arcade.r, pal.arcade.g, pal.arcade.b, 238}, Color{224, 242, 254, 240}, 2, true);
         pill_idle_tex = aegis::make_rounded_box(ren, m.pill_w, m.pill_h, m.pill_h / 2, pal.pill_bg, pal.border, 1, false);
         icon_btn_tex = aegis::make_rounded_box(ren, m.pill_h, m.pill_h, m.pill_h / 2, pal.pill_bg, pal.border, 1, true);
-        icon_btn_focus = aegis::make_rounded_box(ren, m.pill_h, m.pill_h, m.pill_h / 2, Color{26, 36, 54, 242}, aegis::TEXT, 2, true);
+        icon_btn_focus = aegis::make_rounded_box(ren, m.pill_h, m.pill_h, m.pill_h / 2, Color{42, 48, 59, 242}, aegis::TEXT, 2, true);
 
         cta_red_on = aegis::make_rounded_box(ren, cta_w, cta_h, cta_h / 2, pal.primary, aegis::TEXT, 2, true);
         cta_red_off = aegis::make_rounded_box(ren, cta_w, cta_h, cta_h / 2, Color{Uint8(pal.primary.r * 3 / 4), Uint8(pal.primary.g * 3 / 4), Uint8(pal.primary.b * 3 / 4), 220}, pal.primary, 1, true);
         cta_blue_on = aegis::make_rounded_box(ren, cta_w, cta_h, cta_h / 2, pal.arcade, aegis::TEXT, 2, true);
         cta_blue_off = aegis::make_rounded_box(ren, cta_w, cta_h, cta_h / 2, Color{Uint8(pal.arcade.r * 3 / 4), Uint8(pal.arcade.g * 3 / 4), Uint8(pal.arcade.b * 3 / 4), 225}, pal.arcade, 1, true);
-        cta_sec_on = aegis::make_rounded_box(ren, cta_w, cta_h, cta_h / 2, Color{30, 41, 62, 235}, aegis::TEXT, 2, true);
+        cta_sec_on = aegis::make_rounded_box(ren, cta_w, cta_h, cta_h / 2, Color{42, 48, 59, 235}, aegis::TEXT, 2, true);
         cta_sec_off = aegis::make_rounded_box(ren, cta_w, cta_h, cta_h / 2, pal.pill_bg, pal.border, 1, true);
 
         dock_panel_tex = aegis::make_rounded_box(ren, dock_w, m.dock_h, m.radius, pal.panel_bg, pal.border, 1, true);
         tile_idle_tex = aegis::make_rounded_box(ren, m.dock_tile_w, m.dock_tile_h, px(14), pal.card_bg, pal.border, 1, true);
         tile_red_focus = aegis::make_rounded_box(ren, m.dock_tile_w, m.dock_tile_h, px(14), Color{34, 26, 36, 245}, pal.primary, 2, true);
-        tile_blue_focus = aegis::make_rounded_box(ren, m.dock_tile_w, m.dock_tile_h, px(14), Color{20, 34, 52, 245}, pal.arcade, 2, true);
+        tile_blue_focus = aegis::make_rounded_box(ren, m.dock_tile_w, m.dock_tile_h, px(14), Color{42, 48, 59, 245}, pal.arcade, 2, true);
         qr_card_tex = aegis::make_rounded_box(ren, m.qr_card_w, m.qr_card_h, m.radius, pal.card_bg, pal.border, 1, true);
-        wheel_active_tex = aegis::make_rounded_box(ren, m.wheel_w - px(16), m.wheel_row_h, px(16), Color{18, 32, 52, 235}, pal.arcade, 2, true);
+        wheel_active_tex = aegis::make_rounded_box(ren, m.wheel_w - px(16), m.wheel_row_h, px(16), Color{42, 48, 59, 235}, pal.arcade, 2, true);
 
         car_idle_tex = aegis::make_rounded_box(ren, car_tile_w, car_tile_h, px(12), pal.card_bg, pal.border, 1, false);
-        car_focus_tex = aegis::make_rounded_box(ren, car_tile_w, car_tile_h, px(12), Color{20, 36, 58, 242}, pal.arcade, 2, true);
+        car_focus_tex = aegis::make_rounded_box(ren, car_tile_w, car_tile_h, px(12), Color{42, 48, 59, 242}, pal.arcade, 2, true);
 
         modal_bg_tex = aegis::make_rounded_box(ren, modal_w, modal_h, px(20), Color{pal.bg_top.r, pal.bg_top.g, pal.bg_top.b, 253}, pal.border, 2, true);
         top_scrim_tex = aegis::make_top_scrim_tex(ren, m.top_y + m.pill_h + px(18));
@@ -1327,6 +1329,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         HZ_EXP_DEST,
         HZ_EXP_IMPORT,
         HZ_EXP_SCRAPE,
+        HZ_EXP_BIOS,
         HZ_CTX_ROW,
         HZ_WIZ_BTN,
         HZ_OSK_KEY,
@@ -2708,7 +2711,26 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 exp_dest_idx = (exp_dest_idx + 1) % int(exp_vols.size());
                 set_toast("Destino: " + exp_vols[exp_dest_idx].label);
             } else if (exp_focus == 3) {
-                import_explorer_path(exp_path);
+                if (st.arcade_importing || aegis::parse_import_progress(st.import_progress_json).active) {
+                    // 0.8.7: pressed again while importing: cancel (aegisd finishes the current file and stops)
+                    g_async.post(R"({"cmd":"arcade_stop"})", [&](const std::string&) { refresh_status_async(nullptr); });
+                    set_toast("Importacion cancelada");
+                } else {
+                    import_explorer_path(exp_path);
+                }
+            } else if (exp_focus == 5) {
+                // 0.8.7: only the BIOS of this folder (any name, by MD5), the result shows under the bar
+                if (exp_path.empty()) return;
+                set_busy_toast("Importando BIOS de esta carpeta...");
+                g_async.post("{\"cmd\":\"arcade_import_bios_dir\",\"dir\":\"" + json_escape(exp_path) + "\"}", [&](const std::string& raw) {
+                    toast_until = std::chrono::steady_clock::now();
+                    if (!aegis::detail::extract_bool(raw, "ok", false)) {
+                        const std::string why = aegis::detail::extract_str(raw, "error", "");
+                        set_toast(why == "import_already_running" ? std::string("Ya hay una importacion en marcha") : aegis::explain_error(why));
+                    }
+                    refresh_status_async(nullptr);
+                    dirty = true;
+                });
             } else if (exp_focus == 4) {
                 if (st.arcade_scraping) {  // pressed again while searching: cancel
                     g_async.post(R"({"cmd":"arcade_scrape_cancel"})", [&](const std::string&) { refresh_status_async(nullptr); });
@@ -3311,9 +3333,13 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 modal = ModalKind::NONE;
                 return;
             }
-            if (exp_focus >= 2 && exp_focus <= 4) {
-                if (dir == "left") exp_focus = (exp_focus > 2) ? (exp_focus - 1) : 2;
-                else if (dir == "right") exp_focus = (exp_focus < 4) ? (exp_focus + 1) : 4;
+            if (exp_focus >= 2 && exp_focus <= 5) {
+                // 0.8.7: buttons left to right: Destino (2), Importar BIOS (5), Importar ROMs (3), Solo caratulas (4)
+                static const int kRow[4] = {2, 5, 3, 4};
+                int at = 0;
+                for (int i = 0; i < 4; ++i) if (kRow[i] == exp_focus) at = i;
+                if (dir == "left") exp_focus = kRow[std::max(0, at - 1)];
+                else if (dir == "right") exp_focus = kRow[std::min(3, at + 1)];
                 else if (dir == "down") exp_focus = 1;
             } else if (exp_focus == 0) {
                 int vn = std::max(1, int(exp_vols.size()));
@@ -3501,6 +3527,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 return is_click;
             case HZ_EXP_SCRAPE:
                 exp_focus = 4;
+                return is_click;
+            case HZ_EXP_BIOS:
+                exp_focus = 5;
                 return is_click;
             case HZ_CTX_ROW:
                 if (ctx_idx != hz.a) ctx_confirm_del = false;
@@ -4007,7 +4036,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 next_st.arcade_scraping != st.arcade_scraping ||
                 next_st.scrape_done != st.scrape_done ||
                 next_st.scrape_downloaded != st.scrape_downloaded ||
-                next_st.arcade_importing != st.arcade_importing ||
+                next_st.arcade_importing != st.arcade_importing || next_st.import_progress_json != st.import_progress_json ||
                 next_st.arcade_import_done != st.arcade_import_done ||
                 next_st.import_roms != st.import_roms ||
                 next_st.pending.size() != st.pending.size() ||
@@ -4426,7 +4455,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             if (st.show_qr_home) {
                 SDL_Rect qr_card{width - m.margin - m.qr_card_w, m.content_y + px(6), m.qr_card_w, m.qr_card_h};
                 SDL_RenderCopy(ren, qr_card_tex, nullptr, &qr_card);
-                SDL_Texture* qr_tex = cache.get_qr(st.qr_size, st.qr_bits, m.qr_box);
+                // 0.8.7: the card says "Control Remoto APK": its QR opens the APK file itself when the TV has it
+                // (before it opened the home page, which had no APK link). Without an APK, the home page as before.
+                const bool home_apk = st.apk_qr_size >= 21 && !st.apk_qr_bits.empty();
+                SDL_Texture* qr_tex = home_apk ? cache.get_qr(st.apk_qr_size, st.apk_qr_bits, m.qr_box) : cache.get_qr(st.qr_size, st.qr_bits, m.qr_box);
                 if (qr_tex) {
                     SDL_Rect qdst{qr_card.x + (qr_card.w - m.qr_box) / 2, qr_card.y + px(14), m.qr_box, m.qr_box};
                     SDL_RenderCopy(ren, qr_tex, nullptr, &qdst);
@@ -4553,7 +4585,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             aegis::blit_text(ren, f_tiny, "<  CONSOLAS", aegis::ARCADE_BLUE, 0, 0, true, r_back);
 
             SDL_Rect r_search{sx + px(148), sy, px(280), px(30)};
-            aegis::blit_rounded_box(ren, r_search, px(8), rom_search_active ? Color{22, 36, 58, 244} : aegis::PILL_BG, (game_focus == 5 || rom_search_active) ? aegis::ARCADE_BLUE : aegis::CARD_BORDER, (game_focus == 5 || rom_search_active) ? 2 : 1, false);
+            aegis::blit_rounded_box(ren, r_search, px(8), rom_search_active ? Color{42, 48, 59, 244} : aegis::PILL_BG, (game_focus == 5 || rom_search_active) ? aegis::ARCADE_BLUE : aegis::CARD_BORDER, (game_focus == 5 || rom_search_active) ? 2 : 1, false);
             hit_zones.push_back({r_search, HZ_GAME_BTN, 5});
             std::string slbl = rom_search.empty() ? (rom_search_active ? "Escribe para buscar..." : "Buscar ROM...") : ("Buscar: " + rom_search);
             aegis::blit_text(ren, f_tiny, slbl, rom_search_active ? aegis::TEXT : aegis::ARCADE_BLUE, r_search.x + px(10), r_search.y + px(6), false, {}, r_search.w - px(20));
@@ -4680,8 +4712,12 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             SDL_Rect full_scrim{0, 0, width, height};
             SDL_RenderFillRect(ren, &full_scrim);
             int slide_y = int((1.0f - anim_modal_t) * px(18));
-            SDL_Rect mr{(width - modal_w) / 2, (height - modal_h) / 2 + slide_y, modal_w, modal_h};
-            SDL_RenderCopy(ren, modal_bg_tex, nullptr, &mr);
+            // 0.8.7: the last step of the wizard (two QR codes) gets a box as tall as the screen allows (qrlayout.hpp).
+            const bool qr_step = (modal == ModalKind::SETUP_WIZARD && wiz_step == 4);
+            const int mh = qr_step ? aegis::wizard_qr_box_h(height, modal_h, m.scale) : modal_h;
+            SDL_Rect mr{(width - modal_w) / 2, (height - mh) / 2 + (qr_step ? 0 : slide_y), modal_w, mh};
+            if (qr_step) aegis::blit_rounded_box(ren, mr, px(20), Color{pal.bg_top.r, pal.bg_top.g, pal.bg_top.b, 253}, pal.border, 2, true);
+            else SDL_RenderCopy(ren, modal_bg_tex, nullptr, &mr);
             int mx = mr.x + px(28), my = mr.y + px(24);
             if (modal == ModalKind::SETTINGS) {
                 aegis::blit_text(ren, f_big, "Ajustes del Sistema", aegis::TEXT, mx, my);
@@ -4830,7 +4866,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     bool sel = (set_focus == 1 && i == settings_idx);
                     bool warn = (set_cat == 4 && ((i == 5 && confirm_reboot) || (i == 6 && confirm_poweroff)));
                     Color bdc = warn ? pal.primary : (sel ? pal.arcade : pal.border);
-                    aegis::blit_rounded_box(ren, rr, px(9), sel ? Color{22, 34, 54, 242} : pal.pill_bg, bdc, sel ? 2 : 1, false);
+                    aegis::blit_rounded_box(ren, rr, px(9), sel ? Color{42, 48, 59, 242} : pal.pill_bg, bdc, sel ? 2 : 1, false);
                     hit_zones.push_back({rr, HZ_SETTINGS, i});
                     aegis::blit_text(ren, f_small, opts[i].label, aegis::TEXT, rr.x + px(14), rr.y + px(10), false, {}, rr.w - px(215));
                     if (!opts[i].val.empty()) {
@@ -4874,7 +4910,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                             bool sel = (di == install_idx);
                             SDL_Rect rr{mx, my, modal_w - px(56), px(44)};
                             Color bdc = (sel && install_confirm) ? aegis::STREAM_RED : (sel ? aegis::ARCADE_BLUE : aegis::CARD_BORDER);
-                            aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 240} : aegis::PILL_BG, bdc, sel ? 2 : 1, false);
+                            aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 240} : aegis::PILL_BG, bdc, sel ? 2 : 1, false);
                             hit_zones.push_back({rr, HZ_INSTALLER, di});
                             std::string lbl = dk.device + " - " + dk.model;
                             std::string rval = (sel && install_confirm) ? "CONFIRMAR BORRADO (Enter)" : (dk.transport + " | " + dk.size_label);
@@ -4886,7 +4922,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     int back_idx = int(st.install_disks.size());
                     SDL_Rect br{mx, my, modal_w - px(56), px(40)};
                     bool bsel = (install_idx == back_idx);
-                    aegis::blit_rounded_box(ren, br, px(10), bsel ? Color{24, 34, 54, 240} : aegis::PILL_BG, bsel ? aegis::ARCADE_BLUE : aegis::CARD_BORDER, bsel ? 2 : 1, false);
+                    aegis::blit_rounded_box(ren, br, px(10), bsel ? Color{42, 48, 59, 240} : aegis::PILL_BG, bsel ? aegis::ARCADE_BLUE : aegis::CARD_BORDER, bsel ? 2 : 1, false);
                     hit_zones.push_back({br, HZ_INSTALLER, back_idx});
                     aegis::blit_text(ren, f_small, "Volver", aegis::TEXT, 0, 0, true, br);
                 }
@@ -4923,7 +4959,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         int idx = start_r + ri;
                         SDL_Rect rr{mx, my, modal_w - px(56), px(42)};
                         bool sel = (idx == custom_idx);
-                        aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 240} : aegis::PILL_BG, sel ? pal.arcade : pal.border, sel ? 2 : 1, false);
+                        aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 240} : aegis::PILL_BG, sel ? pal.arcade : pal.border, sel ? 2 : 1, false);
                         hit_zones.push_back({rr, HZ_CUSTOM, idx});
                         aegis::blit_text(ren, f_small, rows[idx].first, aegis::TEXT, rr.x + px(12), rr.y + px(10), false, {}, rr.w - px(250));
                         aegis::blit_text(ren, f_tiny, rows[idx].second, sel ? aegis::TEXT : aegis::MUTED, rr.x + rr.w - px(234), rr.y + px(12), false, {}, px(222));
@@ -4997,7 +5033,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         int idx = start_r + ri;
                         SDL_Rect rr{mx, my, modal_w - px(56), px(42)};
                         bool sel = (idx == hw_idx);
-                        aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 240} : aegis::PILL_BG, sel ? aegis::ARCADE_BLUE : aegis::CARD_BORDER, sel ? 2 : 1, false);
+                        aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 240} : aegis::PILL_BG, sel ? aegis::ARCADE_BLUE : aegis::CARD_BORDER, sel ? 2 : 1, false);
                         hit_zones.push_back({rr, HZ_HW_ROW, idx});
                         aegis::blit_text(ren, f_small, rows[idx].first, aegis::TEXT, rr.x + px(12), rr.y + px(10), false, {}, rr.w - px(190));
                         if (!rows[idx].second.empty()) {
@@ -5033,7 +5069,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     SDL_Rect rr{mx, my, modal_w - px(56), px(46)};
                     bool last = (i == int(qlabels.size()) - 1);
                     aegis::Color bcol = (i == quick_idx) ? (last ? aegis::STREAM_RED : aegis::ARCADE_BLUE) : aegis::CARD_BORDER;
-                    aegis::blit_rounded_box(ren, rr, px(12), i == quick_idx ? Color{24, 34, 54, 240} : aegis::PILL_BG, bcol, i == quick_idx ? 2 : 1, false);
+                    aegis::blit_rounded_box(ren, rr, px(12), i == quick_idx ? Color{42, 48, 59, 240} : aegis::PILL_BG, bcol, i == quick_idx ? 2 : 1, false);
                     hit_zones.push_back({rr, HZ_QUICK, i});
                     aegis::blit_text(ren, f_small, qlabels[i], aegis::TEXT, 0, 0, true, rr);
                     my += px(54);
@@ -5056,9 +5092,14 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 aegis::blit_text(ren, f_tiny, wurl, pal.arcade, mr.x + mr.w - px(245), my + px(8));
                 my += px(42);
 
-                int dest_w = px(310);
-                int scr_w = px(185);
-                int imp_w = px(195);
+                // 0.8.7: four buttons (Destino, Importar BIOS de esta carpeta, Importar ROMs y caratulas, Solo buscar
+                // caratulas) and, while an import runs, a progress bar with what aegisd says (importui.hpp).
+                const aegis::ImportProgressUI imp = aegis::parse_import_progress(st.import_progress_json);
+                const bool importing = st.arcade_importing || imp.active;
+                int dest_w = px(222);
+                int scr_w = px(180);
+                int imp_w = px(200);
+                int bios_w = px(210);
                 std::string dest_lbl = "Destino: Disco Principal";
                 if (exp_dest_idx >= 0 && exp_dest_idx < int(exp_vols.size())) {
                     const auto& dv = exp_vols[exp_dest_idx];
@@ -5067,25 +5108,44 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 SDL_Rect r_dest{mx, my, dest_w, px(34)};
                 SDL_Rect r_scr{mr.x + mr.w - px(28) - scr_w, my, scr_w, px(34)};
                 SDL_Rect r_imp{r_scr.x - px(8) - imp_w, my, imp_w, px(34)};
-                aegis::blit_rounded_box(ren, r_dest, px(9), exp_focus == 2 ? Color{22, 36, 58, 240} : pal.pill_bg, exp_focus == 2 ? pal.arcade : pal.border, exp_focus == 2 ? 2 : 1, false);
-                aegis::blit_rounded_box(ren, r_imp, px(9), exp_focus == 3 ? pal.arcade : Color{22, 42, 68, 235}, exp_focus == 3 ? aegis::TEXT : pal.arcade, exp_focus == 3 ? 2 : 1, true);
+                SDL_Rect r_bios{r_imp.x - px(8) - bios_w, my, bios_w, px(34)};
+                aegis::blit_rounded_box(ren, r_dest, px(9), exp_focus == 2 ? Color{42, 48, 59, 240} : pal.pill_bg, exp_focus == 2 ? pal.arcade : pal.border, exp_focus == 2 ? 2 : 1, false);
+                aegis::blit_rounded_box(ren, r_bios, px(9), exp_focus == 5 ? pal.arcade : pal.pill_bg, exp_focus == 5 ? aegis::TEXT : pal.border, exp_focus == 5 ? 2 : 1, exp_focus == 5);
+                aegis::blit_rounded_box(ren, r_imp, px(9), exp_focus == 3 ? pal.arcade : Color{42, 48, 59, 235}, exp_focus == 3 ? aegis::TEXT : pal.arcade, exp_focus == 3 ? 2 : 1, true);
                 aegis::blit_rounded_box(ren, r_scr, px(9), exp_focus == 4 ? pal.arcade : pal.pill_bg, exp_focus == 4 ? aegis::TEXT : pal.border, exp_focus == 4 ? 2 : 1, exp_focus == 4);
                 hit_zones.push_back({r_dest, HZ_EXP_DEST, 0});
+                hit_zones.push_back({r_bios, HZ_EXP_BIOS, 0});
                 hit_zones.push_back({r_imp, HZ_EXP_IMPORT, 0});
                 hit_zones.push_back({r_scr, HZ_EXP_SCRAPE, 0});
                 aegis::blit_text(ren, f_tiny, dest_lbl, aegis::TEXT, r_dest.x + px(10), r_dest.y + px(8), false, {}, r_dest.w - px(20));
-                aegis::blit_text(ren, f_tiny, st.arcade_importing ? "Importando..." : "Importar + Caratulas", exp_focus == 3 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, r_imp);
-                aegis::blit_text(ren, f_tiny, st.arcade_scraping ? "Cancelar busqueda" : "Buscar caratulas", exp_focus == 4 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, r_scr);
+                aegis::blit_text(ren, f_tiny, "Importar BIOS de esta carpeta", exp_focus == 5 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, r_bios);
+                aegis::blit_text(ren, f_tiny, importing ? "Cancelar importacion" : "Importar ROMs y caratulas", exp_focus == 3 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, r_imp);
+                aegis::blit_text(ren, f_tiny, st.arcade_scraping ? "Cancelar busqueda" : "Solo buscar caratulas", exp_focus == 4 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, r_scr);
                 my += px(44);
 
-                std::string pshow = st.arcade_importing
-                    ? "Importando ROMs / extrayendo imagen en segundo plano..."
-                    : (st.arcade_scraping
-                        ? ("Scraper (" + std::to_string(st.scrape_done) + "/" + std::to_string(st.scrape_total) + "): " + st.scrape_current + " | Nuevas: " + std::to_string(st.scrape_downloaded))
-                        : (exp_summary.empty() ? ("Origen: " + exp_path) : exp_summary));
-                aegis::blit_text(ren, f_tiny, pshow, (st.arcade_importing || st.arcade_scraping || !exp_summary.empty()) ? aegis::OK_GREEN : aegis::MUTED, mx, my, false, {}, modal_w - px(56));
-                my += px(24);
-
+                if (aegis::import_bar_visible(imp)) {
+                    const int bw = modal_w - px(56);
+                    aegis::blit_text(ren, f_tiny, aegis::import_progress_line(imp), imp.errors > 0 ? aegis::WARN_AMBER : aegis::TEXT, mx, my, false, {}, bw);
+                    SDL_Rect bar{mx, my + px(20), bw, px(8)};
+                    aegis::blit_rounded_box(ren, bar, px(4), pal.pill_bg, pal.border, 1, false);
+                    const int fw = int(bw * aegis::import_fraction(imp));
+                    if (fw > px(8)) aegis::blit_rounded_box(ren, SDL_Rect{bar.x, bar.y, fw, bar.h}, px(4), imp.phase == "listo" ? aegis::OK_GREEN : pal.arcade, imp.phase == "listo" ? aegis::OK_GREEN : pal.arcade, 0, false);
+                    my += px(34);
+                    if (!imp.active && imp.has_bios) {
+                        for (const auto& bl : aegis::bios_result_lines(imp)) {
+                            aegis::blit_text(ren, f_tiny, bl, aegis::MUTED, mx, my, false, {}, bw);
+                            my += px(20);
+                        }
+                    }
+                } else {
+                    std::string pshow = st.arcade_importing
+                        ? "Importando ROMs / extrayendo imagen en segundo plano..."
+                        : (st.arcade_scraping
+                            ? ("Scraper (" + std::to_string(st.scrape_done) + "/" + std::to_string(st.scrape_total) + "): " + st.scrape_current + " | Nuevas: " + std::to_string(st.scrape_downloaded))
+                            : (exp_summary.empty() ? ("Origen: " + exp_path) : exp_summary));
+                    aegis::blit_text(ren, f_tiny, pshow, (st.arcade_importing || st.arcade_scraping || !exp_summary.empty()) ? aegis::OK_GREEN : aegis::MUTED, mx, my, false, {}, modal_w - px(56));
+                    my += px(24);
+                }
                 int side_w = px(236);
                 int right_x = mx + side_w + px(16);
                 int right_w = mr.x + mr.w - px(28) - right_x;
@@ -5094,7 +5154,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     SDL_Rect vr{mx, my + vi * px(46), side_w, px(40)};
                     bool sel = (vi == exp_vol_idx);
                     bool foc = (sel && exp_focus == 0);
-                    aegis::blit_rounded_box(ren, vr, px(9), sel ? Color{20, 34, 54, 240} : pal.pill_bg, foc ? aegis::TEXT : (sel ? pal.arcade : pal.border), foc ? 2 : 1, false);
+                    aegis::blit_rounded_box(ren, vr, px(9), sel ? Color{42, 48, 59, 240} : pal.pill_bg, foc ? aegis::TEXT : (sel ? pal.arcade : pal.border), foc ? 2 : 1, false);
                     hit_zones.push_back({vr, HZ_EXP_VOL, vi});
                     std::string vtag = (v.removable ? "[USB] " : "") + v.label;
                     aegis::blit_text(ren, f_tiny, vtag, aegis::TEXT, vr.x + px(10), vr.y + px(5), false, {}, vr.w - px(20));
@@ -5109,7 +5169,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     int ridx = start_r + ri;
                     SDL_Rect er{right_x, my + ri * px(44), right_w, px(38)};
                     bool foc = (exp_focus == 1 && ridx == exp_row);
-                    aegis::blit_rounded_box(ren, er, px(9), foc ? Color{22, 34, 56, 242} : pal.pill_bg, foc ? pal.arcade : pal.border, foc ? 2 : 1, false);
+                    aegis::blit_rounded_box(ren, er, px(9), foc ? Color{42, 48, 59, 242} : pal.pill_bg, foc ? pal.arcade : pal.border, foc ? 2 : 1, false);
                     hit_zones.push_back({er, HZ_EXP_ROW, ridx});
                     std::string rname, rtag;
                     if (has_up && ridx == 0) {
@@ -5159,7 +5219,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     bool sel = (i == ctx_idx);
                     bool warn = ctx_is_game && ctx_confirm_del && (i == int(rows.size()) - 1);
                     Color bdc = warn ? aegis::STREAM_RED : (sel ? (ctx_is_game ? pal.arcade : pal.primary) : pal.border);
-                    aegis::blit_rounded_box(ren, rr, px(12), sel ? Color{22, 34, 54, 244} : pal.pill_bg, bdc, sel ? 2 : 1, false);
+                    aegis::blit_rounded_box(ren, rr, px(12), sel ? Color{42, 48, 59, 244} : pal.pill_bg, bdc, sel ? 2 : 1, false);
                     hit_zones.push_back({rr, HZ_CTX_ROW, i});
                     aegis::blit_text(ren, f_small, rows[i].first, aegis::TEXT, rr.x + px(14), rr.y + px(12), false, {}, rr.w - px(210));
                     if (!rows[i].second.empty()) {
@@ -5238,12 +5298,16 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     // it is written below. Without a QR from the server, the address is written instead.
                     const bool has_apk_qr = st.apk_qr_size >= 21 && !st.apk_qr_bits.empty();
                     const bool has_pair_qr = st.pair_qr_size >= 21 && !st.pair_qr_bits.empty();
-                    const int qs = px(124);
                     const int col_w = (modal_w - px(56)) / 2;
                     const int col2_x = mx + col_w;
                     aegis::blit_text(ren, f_tiny, "1. Instala la app", aegis::TEXT, mx, my, false, {}, col_w - px(12));
                     aegis::blit_text(ren, f_tiny, "2. Conecta el celular", aegis::TEXT, col2_x, my, false, {}, col_w - px(12));
-                    const int qy = my + px(24);
+                    if (has_apk_qr) aegis::blit_text(ren, f_tiny, "Escanea para bajar AegisRemote.apk", aegis::MUTED, mx, my + px(18), false, {}, col_w - px(12));
+                    if (has_pair_qr) aegis::blit_text(ren, f_tiny, "Escanea con la app para conectar", aegis::MUTED, col2_x, my + px(18), false, {}, col_w - px(12));
+                    const int qy = my + px(42);
+                    // 0.8.7: the QR is as big as the box allows (180 px or more when it fits); the address goes under it.
+                    const aegis::QrLayout ql = aegis::wizard_qr_layout(qy, mr.y + mr.h, col_w, m.scale, 3);
+                    const int qs = ql.qs;
                     if (SDL_Texture* qa = has_apk_qr ? cache.get_qr(st.apk_qr_size, st.apk_qr_bits, qs) : nullptr) {
                         SDL_Rect qd{mx, qy, qs, qs};
                         SDL_RenderCopy(ren, qa, nullptr, &qd);
@@ -5255,19 +5319,14 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     const std::string apk_addr = !st.apk_url.empty() ? st.apk_url
                                                                     : ("http://" + st.ip + ":" + std::to_string(st.http_port > 0 ? st.http_port : 8765) + "/AegisRemote.apk");
                     const std::string pair_addr = aegis::pair_host(st.pair_url, st.ip) + ":" + std::to_string(st.tcp_port > 0 ? st.tcp_port : 8766);
-                    // Text beside each QR (or in its place when there is no QR).
-                    const int tx1 = mx + (has_apk_qr ? qs + px(12) : 0);
-                    const int tx2 = col2_x + (has_pair_qr ? qs + px(12) : 0);
-                    const int tw1 = col_w - (has_apk_qr ? qs + px(24) : px(12));
-                    const int tw2 = col_w - (has_pair_qr ? qs + px(24) : px(12));
-                    aegis::blit_text(ren, f_tiny, has_apk_qr ? "Escanea para bajar AegisRemote.apk" : "Escribe esta direccion en el navegador del celular:",
-                                     aegis::MUTED, tx1, qy, false, {}, tw1);
-                    aegis::blit_text(ren, f_tiny, apk_addr, pal.arcade, tx1, qy + px(has_apk_qr ? 40 : 22), false, {}, tw1);
-                    aegis::blit_text(ren, f_tiny, has_pair_qr ? "Escanea con la app para conectar" : "Direccion de la TV en la app:",
-                                     aegis::MUTED, tx2, qy, false, {}, tw2);
-                    aegis::blit_text(ren, f_tiny, pair_addr, pal.arcade, tx2, qy + px(has_pair_qr ? 40 : 22), false, {}, tw2);
-                    aegis::blit_text(ren, f_mid, "PIN " + st.pin, pal.arcade, tx2, qy + px(has_pair_qr ? 66 : 48), false, {}, tw2);
-                    my = qy + qs + px(8);
+                    const int ty1 = has_apk_qr ? ql.text_y : qy;
+                    const int ty2 = has_pair_qr ? ql.text_y : qy;
+                    if (!has_apk_qr) aegis::blit_text(ren, f_tiny, "Escribe esta direccion en el navegador del celular:", aegis::MUTED, mx, qy, false, {}, col_w - px(12));
+                    aegis::blit_text(ren, f_tiny, apk_addr, pal.arcade, mx, has_apk_qr ? ty1 : qy + px(22), false, {}, col_w - px(12));
+                    if (!has_pair_qr) aegis::blit_text(ren, f_tiny, "Direccion de la TV en la app:", aegis::MUTED, col2_x, qy, false, {}, col_w - px(12));
+                    aegis::blit_text(ren, f_tiny, pair_addr, pal.arcade, col2_x, has_pair_qr ? ty2 : qy + px(22), false, {}, col_w - px(12));
+                    aegis::blit_text(ren, f_mid, "PIN " + st.pin, pal.arcade, col2_x, has_pair_qr ? ql.pin_y : qy + px(48), false, {}, col_w - px(12));
+                    my = std::max(ql.end_y, qy + px(80));
                     aegis::blit_text(ren, f_tiny, has_pair_qr ? "Con la camara abre el enlace del QR 2. Si no, escribe la direccion y el PIN en la app." : "Sin QR: la TV no tiene una direccion de red local. Conecta el Wi-Fi o el cable, o escribe la direccion y el PIN en la app.", aegis::MUTED, mx, my, false, {}, modal_w - px(56));
                     my += px(30);
                     wrows = {
@@ -5279,7 +5338,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 for (int i = 0; i < int(wrows.size()); ++i) {
                     SDL_Rect rr{mx, my, modal_w - px(56), px(44)};
                     bool sel = (i == wiz_btn);
-                    aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 242} : pal.pill_bg, sel ? pal.arcade : pal.border, sel ? 2 : 1, sel);
+                    aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 242} : pal.pill_bg, sel ? pal.arcade : pal.border, sel ? 2 : 1, sel);
                     hit_zones.push_back({rr, HZ_WIZ_BTN, i});
                     aegis::blit_text(ren, f_small, wrows[i].first, aegis::TEXT, rr.x + px(14), rr.y + px(10), false, {}, rr.w - px(160));
                     if (!wrows[i].second.empty()) {
@@ -5302,7 +5361,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 for (int i = 0; i < 3; ++i) {
                     SDL_Rect rr{mx, my, modal_w - px(56), px(44)};
                     bool sel = (i == pend_btn);
-                    aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 242} : pal.pill_bg, sel ? pal.arcade : pal.border, sel ? 2 : 1, sel);
+                    aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 242} : pal.pill_bg, sel ? pal.arcade : pal.border, sel ? 2 : 1, sel);
                     hit_zones.push_back({rr, HZ_PEND_BTN, i});
                     aegis::blit_text(ren, f_small, prow[i], aegis::TEXT, rr.x + px(14), rr.y + px(10), false, {}, rr.w - px(28));
                     my += px(52);
@@ -5318,7 +5377,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 for (int i = 0; i < 2; ++i) {
                     SDL_Rect rr{mx, my, modal_w - px(56), px(44)};
                     bool sel = (i == disp_btn);
-                    aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 242} : pal.pill_bg, sel ? pal.arcade : pal.border, sel ? 2 : 1, sel);
+                    aegis::blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 242} : pal.pill_bg, sel ? pal.arcade : pal.border, sel ? 2 : 1, sel);
                     hit_zones.push_back({rr, HZ_DISP_BTN, i});
                     aegis::blit_text(ren, f_small, drow[i], aegis::TEXT, rr.x + px(14), rr.y + px(10), false, {}, rr.w - px(28));
                     my += px(52);
@@ -5435,7 +5494,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             int osk_w = std::min(width - px(48), px(820));
             int osk_h = px(228);
             SDL_Rect oroot{(width - osk_w) / 2, height - osk_h - px(52), osk_w, osk_h};
-            aegis::blit_rounded_box(ren, oroot, px(16), Color{10, 15, 26, 248}, pal.arcade, 2, true);
+            aegis::blit_rounded_box(ren, oroot, px(16), Color{42, 48, 59, 248}, pal.arcade, 2, true);
             int pad_x = px(14);
             int row_h = px(38);
             int gap_y = px(5);
@@ -5469,13 +5528,31 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         if (pin_banner_vis) {
             int pw = std::min(width - m.margin * 2, px(860));
             SDL_Rect pr{(width - pw) / 2, m.content_y + px(4), pw, px(34)};
-            aegis::blit_rounded_box(ren, pr, px(10), Color{40, 14, 18, 235}, aegis::STREAM_RED, 2, false);
+            // 0.8.7: a warning (amber), not an alarm: the PIN is off by default on purpose.
+            aegis::blit_rounded_box(ren, pr, px(10), Color{44, 37, 22, 235}, aegis::WARN_AMBER, 1, false);
             aegis::blit_text(ren, f_tiny, "PIN apagado: cualquiera en tu red puede controlar el equipo. Activalo en Ajustes.", aegis::TEXT, pr.x + px(14), pr.y + px(8), false, {}, pw - px(28));
+        }
+
+        // 0.8.7: the import notice outside the explorer (USB import): a small bar above the hint bar.
+        if (modal != ModalKind::ROM_EXPLORER) {
+            const aegis::ImportProgressUI bimp = aegis::parse_import_progress(st.import_progress_json);
+            if (bimp.active || (st.arcade_importing && !bimp.present)) {
+                const int bw = std::min(width - m.margin * 2, px(560));
+                SDL_Rect box{m.margin, m.hint_y - px(52), bw, px(46)};
+                aegis::blit_rounded_box(ren, box, px(10), pal.card_bg, pal.border, 1, false);
+                aegis::blit_text(ren, f_tiny, aegis::import_progress_line(bimp), aegis::TEXT, box.x + px(12), box.y + px(6), false, {}, bw - px(24));
+                if (bimp.present) {
+                    SDL_Rect bar{box.x + px(12), box.y + px(30), bw - px(24), px(8)};
+                    aegis::blit_rounded_box(ren, bar, px(4), pal.pill_bg, pal.border, 1, false);
+                    const int fw = int(bar.w * aegis::import_fraction(bimp));
+                    if (fw > px(8)) aegis::blit_rounded_box(ren, SDL_Rect{bar.x, bar.y, fw, bar.h}, px(4), pal.arcade, pal.arcade, 0, false);
+                }
+            }
         }
 
         if (!toast_msg.empty() && now < toast_until) {
             SDL_Rect tr{width - m.margin - px(280), m.hint_y + px(2), px(280), px(32)};
-            aegis::blit_rounded_box(ren, tr, tr.h / 2, Color{16, 26, 42, 240}, aegis::OK_GREEN, 1, false);
+            aegis::blit_rounded_box(ren, tr, tr.h / 2, Color{42, 48, 59, 240}, aegis::OK_GREEN, 1, false);
             aegis::blit_text(ren, f_tiny, toast_msg, aegis::TEXT, 0, 0, true, tr);
         }
 
@@ -5489,7 +5566,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             auto todo_lines = aegis::wrap_text(aegis::i18n::tr(launch_panel_todo, tb2), per_line, 2);
             int ph = px(56) + int(lines.size() + todo_lines.size()) * px(22) + (todo_lines.empty() ? 0 : px(6));
             SDL_Rect pr{(width - pw) / 2, m.content_y + px(8), pw, ph};
-            aegis::blit_rounded_box(ren, pr, px(14), Color{16, 26, 42, 245}, aegis::STREAM_RED, 2, false);
+            aegis::blit_rounded_box(ren, pr, px(14), Color{42, 48, 59, 245}, aegis::STREAM_RED, 2, false);
             aegis::blit_text(ren, f_small, launch_panel_title, aegis::TEXT, pr.x + px(24), pr.y + px(14), false, {}, pw - px(48));
             for (size_t li = 0; li < lines.size(); ++li)
                 aegis::blit_text(ren, f_tiny, lines[li], aegis::MUTED, pr.x + px(24), pr.y + px(46) + int(li) * px(22), false, {}, pw - px(48));
@@ -5500,21 +5577,21 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         // LAYER 3: Iconographic Bottom Hint Bar
         int hx = m.margin;
         int hy = m.hint_y + px(4);
-        aegis::Color accent = in_arcade ? pal.arcade : pal.primary;
-        aegis::draw_keycap_glyph(ren, f_tiny, "+", accent, "Navegar", hx, hy, m.scale, &hx);
+        // 0.8.7: the pad buttons of the hint bar in one quiet color (they were green, red, blue and grey)
+        aegis::draw_keycap_glyph(ren, f_tiny, "+", aegis::MUTED, "Navegar", hx, hy, m.scale, &hx);
         if (pad_in_use) {
             // The icons carry the names of the pad in the user's hands (and the buttons they chose in the wizard).
             const aegis::PadFamily pf = active_family;
-            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_accept), aegis::OK_GREEN, "Abrir", hx, hy, m.scale, &hx);
+            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_accept), aegis::MUTED, "Abrir", hx, hy, m.scale, &hx);
             aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_back), aegis::MUTED, "Atras", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_mode), accent, in_arcade ? "Streaming" : "Arcade", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_menu), aegis::CARD_BORDER, "Menu", hx, hy, m.scale, &hx);
+            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_mode), aegis::MUTED, in_arcade ? "Streaming" : "Arcade", hx, hy, m.scale, &hx);
+            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_menu), aegis::MUTED, "Menu", hx, hy, m.scale, &hx);
         } else {
-            aegis::draw_keycap_glyph(ren, f_tiny, "A", aegis::OK_GREEN, "Abrir", hx, hy, m.scale, &hx);
+            aegis::draw_keycap_glyph(ren, f_tiny, "A", aegis::MUTED, "Abrir", hx, hy, m.scale, &hx);
             aegis::draw_keycap_glyph(ren, f_tiny, "B", aegis::MUTED, "Atras", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, "Y", accent, in_arcade ? "Streaming" : "Arcade", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, "M", aegis::CARD_BORDER, "Menu", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, "S", aegis::CARD_BORDER, "Ajustes", hx, hy, m.scale, &hx);
+            aegis::draw_keycap_glyph(ren, f_tiny, "Y", aegis::MUTED, in_arcade ? "Streaming" : "Arcade", hx, hy, m.scale, &hx);
+            aegis::draw_keycap_glyph(ren, f_tiny, "M", aegis::MUTED, "Menu", hx, hy, m.scale, &hx);
+            aegis::draw_keycap_glyph(ren, f_tiny, "S", aegis::MUTED, "Ajustes", hx, hy, m.scale, &hx);
         }
 
         // 0.8.5: the drop-down list of the main settings, over the screen (the countdown and the power question stay above).
@@ -5539,7 +5616,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             const bool pq = power_key.showing || key_ask == aegis::keymap::Ask::POWER;
             const int qw = std::min(width - px(80), px(640)), qh = px(200);
             SDL_Rect qr{(width - qw) / 2, (height - qh) / 2, qw, qh};
-            aegis::blit_rounded_box(ren, qr, px(16), Color{10, 15, 26, 250}, pal.primary, 2, true);
+            aegis::blit_rounded_box(ren, qr, px(16), Color{42, 48, 59, 250}, pal.primary, 2, true);
             const std::string q = pq ? std::string("Apagar el equipo?")
                                      : ("Cerrar " + (st.app_name.empty() ? std::string("la app o el juego") : st.app_name) + "?");
             aegis::blit_text(ren, f_big, q, aegis::TEXT, qr.x + px(28), qr.y + px(26), false, {}, qw - px(56));
@@ -5560,7 +5637,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
 
         if (cursor_vis) {
-            aegis::draw_virtual_cursor(ren, cursor_x, cursor_y, accent, cursor_down);
+            aegis::draw_virtual_cursor(ren, cursor_x, cursor_y, in_arcade ? pal.arcade : pal.primary, cursor_down);
         }
 
         SDL_RenderPresent(ren);

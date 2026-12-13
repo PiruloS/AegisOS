@@ -363,7 +363,7 @@ inline void draw_keycap_glyph(SDL_Renderer* ren, TTF_Font* font, const std::stri
     int bh = std::max(20, int(24 * scale));
     int bw = std::max(bh, int((14 + cap.size() * 9) * scale));
     SDL_Rect pill{x, y, bw, bh};
-    blit_rounded_box(ren, pill, bh / 2, Color{20, 28, 44, 230}, ring_col, 2, false);
+    blit_rounded_box(ren, pill, bh / 2, Color{42, 48, 59, 230}, ring_col, 2, false);
     blit_text(ren, font, cap, TEXT, 0, 0, true, pill);
     int lw = 0, lh = 0;
     if (SDL_Texture* ltex = cache_inst::texts().get(ren, font, label, MUTED, &lw, &lh)) {

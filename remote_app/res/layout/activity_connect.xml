@@ -193,7 +193,7 @@
                 <EditText
                     android:id="@+id/edt_host"
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
+                    android:layout_height="48dp"
                     android:layout_marginBottom="10dp"
                     android:layout_marginTop="6dp"
                     android:background="@drawable/bg_input_field"
@@ -216,7 +216,7 @@
                 <EditText
                     android:id="@+id/edt_port"
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
+                    android:layout_height="48dp"
                     android:layout_marginTop="6dp"
                     android:background="@drawable/bg_input_field"
                     android:inputType="number"

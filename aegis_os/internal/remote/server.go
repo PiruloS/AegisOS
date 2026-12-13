@@ -21,6 +21,7 @@ import (
 
 	"aegis/internal/qr"
 	"aegis/internal/uinput"
+	"aegis/internal/webui"
 )
 
 const (
@@ -1069,19 +1070,20 @@ func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
 	html := fmt.Sprintf(`<!doctype html><html><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>Aegis OS Remote</title>
-<style>body{background:#0B0E14;color:#F1F5F9;font-family:sans-serif;margin:0;padding:28px;text-align:center}
-.card{max-width:420px;margin:24px auto;background:#121721;border:1px solid #1F2838;border-radius:16px;padding:24px}
-.btn{display:block;background:#38BDF8;color:#08101A;text-decoration:none;font-weight:700;padding:14px;border-radius:10px;margin:18px 0}
-.meta{color:#94A3B8;font-size:14px;line-height:1.5}.pin{font-size:28px;letter-spacing:6px;color:#38BDF8;font-weight:700;margin:10px 0}</style></head>
+<style>`+webui.Root+`body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:28px;text-align:center}
+.card{max-width:420px;margin:24px auto;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:24px}
+.btn{background:var(--surface);color:var(--text);border:1px solid var(--border);text-decoration:none;font-weight:700;padding:14px;border-radius:10px;margin:12px 0}
+.btn.main{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-size:19px;padding:18px}
+.meta{color:var(--muted);font-size:14px;line-height:1.5}.warn{color:var(--warn)}.pin{font-size:28px;letter-spacing:6px;color:var(--accent);font-weight:700;margin:10px 0}</style></head>
 <body><div class='card'><h2>Aegis OS Web Hub &amp; Remote</h2>
-<p class='meta'>Administra aplicaciones, juegos y hardware desde cualquier navegador en la red local:</p>
-<a class='btn' style='background:#38BDF8;color:#08101A' href='/apps'>Instalador Universal de Apps y Personalizacion</a>
-<a class='btn' style='background:#0EA5E9;color:#08101A;margin-top:-6px' href='/arcade'>Gestor Web de ROMs, BIOS y Caratulas</a>
-<a class='btn' style='background:#121F33;color:#F472B6;border:1px solid #F472B6;margin-top:-6px' href='/theme'>Editor de Temas y Tamano</a>
-<a class='btn' style='background:#121F33;color:#38BDF8;border:1px solid #38BDF8;margin-top:-6px' href='/hw'>Hardware (Wi-Fi, Bluetooth, Audio HDMI)</a>
+%s<p class='meta'>Administra aplicaciones, juegos y hardware desde cualquier navegador en la red local:</p>
+<a class='btn' href='/apps'>Instalador Universal de Apps y Personalizacion</a>
+<a class='btn' href='/arcade'>Gestor Web de ROMs, BIOS y Caratulas</a>
+<a class='btn' href='/theme'>Editor de Temas y Tamano</a>
+<a class='btn' href='/hw'>Hardware (Wi-Fi, Bluetooth, Audio HDMI)</a>
 <p class='meta'>Equipo: <b>%s:%d</b></p>
 <p class='meta'>El PIN de vinculacion aparece solo en la pantalla de la TV.</p>
-<div style='text-align:left;margin-top:18px;padding-top:14px;border-top:1px solid #1F2838'>
+<div style='text-align:left;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)'>
 <label><input type='checkbox' id='pinreq'> Pedir el PIN para abrir estas paginas y vincular el control</label>
 <p class='meta' id='pinmsg'>Desactivado por defecto.</p></div>
 <script>
@@ -1091,16 +1093,28 @@ const r=await fetch('/api/security',{method:'POST',headers:{'Content-Type':'appl
 const d=await r.json();document.getElementById('pinreq').checked=!!d.require_pin;
 document.getElementById('pinmsg').textContent=d.require_pin?'PIN activado: pidelo en la pantalla de la TV.':'PIN desactivado.';});
 </script>
-</div></body></html>`, snap.IP, snap.TCPPort)
+</div></body></html>`, s.landingAPK(), snap.IP, snap.TCPPort)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(html))
+}
+
+// landingAPK is the first block of the landing page (0.8.7): the big download button of the phone app, or a notice
+// when this TV has no APK. The QR of the TV leads here, so the app must be the first thing the phone sees.
+func (s *Server) landingAPK() string {
+	if ok, size := s.apkInfo(); ok {
+		return fmt.Sprintf(`<a class='btn main' id='apk' href='/%s' download>Descargar app AegisRemote (APK)</a>
+<p class='meta'>%.1f MB. Si el celular bloquea la instalacion, permite instalar apps desconocidas para el navegador.</p>
+`, apkName, float64(size)/(1<<20))
+	}
+	return `<p class='meta warn' id='apk'>La app AegisRemote (APK) no esta en esta TV. Copiala a la carpeta de assets o actualiza Aegis OS.</p>
+`
 }
 
 func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	snap := s.Snapshot()
 	if !isLoopback(r) {
-		snap.PIN = "" // the pairing PIN is shown on the TV only
+		snap.PIN = ""                                              // the pairing PIN is shown on the TV only
 		snap.PairURL, snap.PairQRSize, snap.PairQRBits = "", 0, "" // the pair link and its QR carry the PIN
 	}
 	_ = json.NewEncoder(w).Encode(snap)
@@ -1136,7 +1150,7 @@ func (s *Server) handleAPK(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleArcadePlaceholder(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte("<!doctype html><html><body style='background:#0B0E14;color:#F1F5F9;font-family:sans-serif;padding:28px'><h2>Gestor Web Arcade</h2><p>Disponible en Fase 3.</p></body></html>"))
+	_, _ = w.Write([]byte("<!doctype html><html><style>" + webui.Root + "</style><body style='background:var(--bg);color:var(--text);font-family:sans-serif;padding:28px'><h2>Gestor Web Arcade</h2><p>Disponible en Fase 3.</p></body></html>"))
 }
 
 // handleUDPMove handles one AGMV packet from ip (sender address, no port). Only packets with the right PIN

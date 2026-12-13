@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"aegis/internal/webui"
 )
 
 const (
@@ -227,11 +229,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(`<!doctype html><html><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'><title>Aegis OS - PIN</title>
-<style>body{background:#0B0E14;color:#F1F5F9;font-family:sans-serif;margin:0;padding:28px;text-align:center}
-.card{max-width:360px;margin:40px auto;background:#121721;border:1px solid #1F2838;border-radius:16px;padding:24px}
-input{width:100%;box-sizing:border-box;padding:14px;border-radius:10px;border:1px solid #2A354A;background:#090D16;color:#F1F5F9;font-size:24px;letter-spacing:8px;text-align:center}
-button{width:100%;margin-top:14px;background:#38BDF8;color:#08101A;border:0;border-radius:10px;padding:14px;font-weight:700;font-size:16px}
-.muted{color:#94A3B8;font-size:14px}.err{color:#F87171;margin-top:10px}</style></head><body><div class='card'>
+<style>` + webui.Root + `body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:28px;text-align:center}
+.card{max-width:360px;margin:40px auto;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:24px}
+input{width:100%;box-sizing:border-box;padding:14px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:24px;letter-spacing:8px;text-align:center}
+button{width:100%;margin-top:14px;background:var(--accent);color:var(--on-accent);border:0;border-radius:10px;padding:14px;font-weight:700;font-size:16px}
+.muted{color:var(--muted);font-size:14px}.err{color:var(--err);margin-top:10px}</style></head><body><div class='card'>
 <h2>Aegis OS</h2><p class='muted'>Escribe el PIN que aparece en la pantalla de la TV.</p>
 <form method='post' action='/login'><input type='hidden' name='next' value='` + html.EscapeString(next) + `'>
 <input name='pin' inputmode='numeric' autocomplete='one-time-code' maxlength='8' autofocus>

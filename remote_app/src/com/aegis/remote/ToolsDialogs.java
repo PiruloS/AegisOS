@@ -108,14 +108,14 @@ final class ToolsDialogs {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(act, 12), dp(act, 8), dp(act, 12), dp(act, 12));
-        root.setBackgroundColor(0xFF0B1220);
+        root.setBackgroundColor(0xFF12141A);
         scroll.addView(root);
 
         final int columns = 3;
         for (Section sec : sections) {
             TextView head = new TextView(act);
             head.setText(act.getString(sec.title).toUpperCase(java.util.Locale.getDefault()));
-            head.setTextColor(0xFF94A3B8);
+            head.setTextColor(0xFFA8ADB8);
             head.setTextSize(11f);
             head.setPadding(dp(act, 4), dp(act, 14), 0, dp(act, 4));
             root.addView(head);
@@ -152,14 +152,14 @@ final class ToolsDialogs {
         Button btn = new Button(act);
         btn.setText(label);
         btn.setAllCaps(false);
-        btn.setTextColor(0xFFF1F5F9);
+        btn.setTextColor(0xFFF2F0EB);
         btn.setTextSize(12f);
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(dp(act, 4), 0, dp(act, 4), 0);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF1E293B);
+        bg.setColor(0xFF1A1E26);
         bg.setCornerRadius(dp(act, 10));
-        bg.setStroke(dp(act, 1), 0xFF334155);
+        bg.setStroke(dp(act, 1), 0xFF2A303B);
         btn.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(act, 44), 1f);
         lp.setMargins(dp(act, 3), dp(act, 3), dp(act, 3), dp(act, 3));

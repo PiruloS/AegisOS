@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"aegis/internal/webui"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -84,7 +85,7 @@ func CreateCustomApp(rawURL, rawName, rawColor, statePath string, opts ...Custom
 	}
 	col := strings.TrimSpace(rawColor)
 	if col == "" {
-		col = "#38BDF8"
+		col = "#E07A5F"
 	}
 	capp := state.CustomWebApp{
 		ID:           id,
@@ -391,16 +392,16 @@ func osStatDir(p string) (string, error) {
 const appsStudioHTML = `<!doctype html><html><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>Personalizar Aegis OS</title>
-<style>
-body{background:#0B0E14;color:#F1F5F9;font-family:sans-serif;margin:0;padding:18px}
+<style>` + webui.Root + `
+body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:18px}
 .wrap{max-width:560px;margin:0 auto}
-.card{background:#121721;border:1px solid #1F2838;border-radius:14px;padding:16px;margin-bottom:14px}
-h2,h3{margin:0 0 10px 0}.muted{color:#94A3B8;font-size:13px}
-input,select{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2A354A;background:#090D16;color:#F1F5F9;margin:6px 0}
-button{background:#38BDF8;color:#08101A;border:0;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;margin-right:4px}
-button.sec{background:#1E293B;color:#F1F5F9;border:1px solid #334155}
-button.del{background:#7F1D1D;color:#FEE2E2}
-.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #1E293B;gap:8px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:14px}
+h2,h3{margin:0 0 10px 0}.muted{color:var(--muted);font-size:13px}
+input,select{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);margin:6px 0}
+button{background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;margin-right:4px}
+button.sec{background:var(--surface);color:var(--text);border:1px solid var(--border)}
+button.del{background:var(--surface);color:var(--err);border:1px solid var(--err)}
+.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);gap:8px}
 .row:last-child{border-bottom:0}
 </style></head><body><div class='wrap'>
 <div class='card'><h2>Instalador Universal de Apps y Personalizacion</h2>
@@ -424,7 +425,7 @@ button.del{background:#7F1D1D;color:#FEE2E2}
 <select id='bgmode'><option value='streaming'>Fondo Streaming</option><option value='arcade'>Fondo Arcade</option></select>
 <input id='bgfile' type='file' accept='image/png,image/jpeg'>
 <button onclick='uploadBg()'>Aplicar fondo</button><button class='sec' onclick='resetBg()'>Restaurar defecto</button></div>
-<a href='/' style='color:#38BDF8;text-decoration:none'>&lt; Volver al Control Remoto</a>
+<a href='/' style='color:var(--accent);text-decoration:none'>&lt; Volver al Control Remoto</a>
 </div><script>
 function esc(s){return String(s==null?"":s).split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split('"').join("&quot;").split("'").join("&#39;");}
 function exportBundle(){

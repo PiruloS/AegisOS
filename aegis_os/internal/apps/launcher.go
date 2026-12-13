@@ -47,9 +47,9 @@ type SessionInfo struct {
 // DefaultCatalog returns the built-in open-source system tools (no third-party brands bundled).
 func DefaultCatalog() []AppEntry {
 	return []AppEntry{
-		{ID: "app_store", Name: "Instalar Apps", Short: "APP", Tag: "Universal", ColorHex: "#38BDF8", Kind: "app_store", URL: "http://127.0.0.1:8765/apps"},
-		{ID: "browser", Name: "Navegador", Short: "WEB", Tag: "Browser", ColorHex: "#0EA5E9", Kind: "browser", URL: "https://duckduckgo.com"},
-		{ID: "arcade_web", Name: "Gestor ROMs", Short: "ROM", Tag: "Wi-Fi :8765", ColorHex: "#0284C7", Kind: "arcade_web", URL: "http://127.0.0.1:8765/arcade"},
+		{ID: "app_store", Name: "Instalar Apps", Short: "APP", Tag: "Universal", ColorHex: "#E07A5F", Kind: "app_store", URL: "http://127.0.0.1:8765/apps"},
+		{ID: "browser", Name: "Navegador", Short: "WEB", Tag: "Browser", ColorHex: "#6CA6D9", Kind: "browser", URL: "https://duckduckgo.com"},
+		{ID: "arcade_web", Name: "Gestor ROMs", Short: "ROM", Tag: "Wi-Fi :8765", ColorHex: "#6CA6D9", Kind: "arcade_web", URL: "http://127.0.0.1:8765/arcade"},
 	}
 }
 
@@ -89,7 +89,7 @@ func Catalog(statePath string) []AppEntry {
 		}
 		col := c.ColorHex
 		if col == "" {
-			col = "#38BDF8"
+			col = "#E07A5F"
 		}
 		tag := c.Tag
 		if tag == "" {

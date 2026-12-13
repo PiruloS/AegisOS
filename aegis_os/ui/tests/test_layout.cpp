@@ -34,9 +34,10 @@ int main() {
     assert(st.cursor_mode == "always" && st.cursor_speed == 4);
     assert(st.ui_theme == "emerald" && !st.show_qr_home && st.show_top_clock && !st.show_app_tags && st.ui_scale_pct == 115 && st.resolution == "1280x720");
     assert(st.setup_done && st.osk_mode == "always");
-    assert(aegis::resolve_theme("emerald").primary.g == 185);
-    assert(aegis::resolve_theme("amber").primary.r == 245);
-    assert(aegis::resolve_theme("mono").primary.r == 226);
+    // 0.8.7 palette (tests/test_palette.cpp checks contrast)
+    assert(aegis::resolve_theme("emerald").primary.g == 191);
+    assert(aegis::resolve_theme("amber").primary.r == 227);
+    assert(aegis::resolve_theme("mono").primary.r == 201);
     assert(st.install_disks.size() == 1 && st.install_disks[0].device == "/dev/sda" && st.install_boot_dev == "/dev/sdb");
     assert(st.mem_total_mb == 1994);
     assert(st.mem_free_mb == 1800);
@@ -186,7 +187,7 @@ int main() {
     auto th2 = aegis::parse_daemon_status(R"({"ok":true,"state":{"ui_theme":"custom","custom_theme":{"name":"Neon","primary":"#ff00ab"}}})");
     assert(th2.theme_key != th.theme_key);
     auto nt = aegis::parse_daemon_status(R"({"ok":true,"state":{"ui_theme":"custom"}})");
-    assert(!nt.has_custom_theme && aegis::theme_of(nt).primary.r == aegis::STREAM_RED.r);
+    assert(!nt.has_custom_theme && aegis::theme_of(nt).primary.r == aegis::ACCENT.r);
 
     // Pad map and left stick.
     auto pm = aegis::parse_daemon_status(R"({"ok":true,"state":{"pad_map":{"accept":1,"back":0,"mode":3,"menu":99}}})");

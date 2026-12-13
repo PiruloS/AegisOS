@@ -9,6 +9,17 @@ public final class LogicTests {
         if (!ok) { fails++; System.out.println("FALLO: " + what); }
     }
 
+    static double lum(int c) {
+        double[] v = {(c >> 16 & 255) / 255.0, (c >> 8 & 255) / 255.0, (c & 255) / 255.0};
+        for (int i = 0; i < 3; i++) v[i] = v[i] <= 0.03928 ? v[i] / 12.92 : Math.pow((v[i] + 0.055) / 1.055, 2.4);
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    }
+
+    static double contrast(int a, int b) {
+        double x = lum(a), y = lum(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+
     public static void main(String[] a) {
         // Protocolo
         check(!Protocol.needsUpdate(3), "v3 soportada");
@@ -152,6 +163,43 @@ public final class LogicTests {
         check("10.0.15.255".equals(Wol.broadcast(new byte[]{10, 0, 3, 7}, 20)), "broadcast /20");
         check("192.168.1.127".equals(Wol.broadcast(new byte[]{(byte) 192, (byte) 168, 1, 5}, 25)), "broadcast /25");
         check(Wol.broadcast(new byte[]{1, 2, 3, 4}, 0) == null && Wol.broadcast(null, 24) == null, "broadcast invalido");
+
+        // Paleta 1.2.3: contraste WCAG >= 4,5 en cada par de texto y fondo
+        int[] bgs = {0x12141A, 0x1A1E26};
+        int[] fgs = {0xF2F0EB, 0xA8ADB8, 0xE07A5F, 0x6BBF8A, 0xE3B341, 0xD96C6C, 0x6CA6D9};
+        for (int bg : bgs) for (int fg : fgs)
+            check(contrast(fg, bg) >= 4.5, "contraste " + Integer.toHexString(fg) + " sobre " + Integer.toHexString(bg));
+        int[] fills = {0xE07A5F, 0x6CA6D9, 0x6BBF8A, 0xE3B341, 0xA8ADB8};
+        for (int f : fills) check(contrast(0x12141A, f) >= 4.5, "texto oscuro sobre " + Integer.toHexString(f));
+        // Literales de color en layouts y drawables (0.8.7 M-3): todo color de TEXTO debe dar >= 4,5:1 sobre el fondo
+        // mas claro de la paleta (#1A1E26). Un literal fuera de la paleta de texto falla.
+        java.io.File resDir = new java.io.File("res");
+        java.util.regex.Pattern tp = java.util.regex.Pattern.compile("android:(textColor|textColorHint|textColorLink)=\"#([0-9A-Fa-f]{6,8})\"");
+        java.util.regex.Pattern ip = java.util.regex.Pattern.compile("(fillColor|tint)=\"#([0-9A-Fa-f]{6,8})\"");
+        int scanned = 0;
+        for (String sub : new String[]{"layout", "drawable", "color"}) {
+            java.io.File[] files = new java.io.File(resDir, sub).listFiles();
+            if (files == null) continue;
+            for (java.io.File fil : files) {
+                String src;
+                try { src = new String(java.nio.file.Files.readAllBytes(fil.toPath()), "UTF-8"); } catch (Exception e) { check(false, "no se pudo leer " + fil); continue; }
+                scanned++;
+                java.util.regex.Matcher mt = tp.matcher(src);
+                while (mt.find()) {
+                    String hx = mt.group(2);
+                    int col = Integer.parseInt(hx.substring(hx.length() - 6), 16); // ignora el alfa: se mide el peor caso opaco
+                    check(contrast(col, 0x1A1E26) >= 4.5, "texto " + mt.group(0) + " en " + fil.getName());
+                }
+                mt = ip.matcher(src);
+                while (mt.find()) {
+                    String hx = mt.group(2);
+                    if (hx.length() == 8 && hx.startsWith("00")) continue; // transparente
+                    int col = Integer.parseInt(hx.substring(hx.length() - 6), 16);
+                    if (sub.equals("drawable") && fil.getName().startsWith("ic_")) check(contrast(col, 0x1A1E26) >= 3.0, "icono " + mt.group(0) + " en " + fil.getName()); // iconos: 3:1 (WCAG no-texto)
+                }
+            }
+        }
+        check(scanned > 20, "se escanearon los layouts y drawables (" + scanned + ")");
 
         System.out.println(n + " comprobaciones, " + fails + " fallos");
         System.exit(fails == 0 ? 0 : 1);

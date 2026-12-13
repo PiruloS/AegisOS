@@ -8,26 +8,26 @@ import (
 	"strconv"
 )
 
-// DefaultThemeColors is the Aegis Classic palette of the TV (ui/src/status.hpp). An imported theme may leave a
+// DefaultThemeColors is the 0.8.7 palette of the TV (ui/src/status.hpp, docs/bigupdate/paleta_087.md). An imported theme may leave a
 // color empty; the TV then uses this one, so contrast checks must use it too.
 var DefaultThemeColors = ThemeColors{
 	Name:     "Aegis Classic",
-	BgTop:    "#080b12",
-	BgBottom: "#04060a",
-	Primary:  "#ef4444",
-	Arcade:   "#38bdf8",
-	CardBg:   "#0e131fe0",
-	PanelBg:  "#0c101ad0",
-	PillBg:   "#0f1522e8",
-	Border:   "#2c3a54d7",
+	BgTop:    "#12141a",
+	BgBottom: "#0e1015",
+	Primary:  "#d96c6c",
+	Arcade:   "#e07a5f",
+	CardBg:   "#1a1e26e6",
+	PanelBg:  "#1a1e26d7",
+	PillBg:   "#1a1e26ec",
+	Border:   "#2a303bff",
 }
 
 // Text colors the TV draws on top of a theme (fixed, not part of a theme).
 const (
-	ThemeTextColor  = "#f1f5f9"
-	ThemeMutedColor = "#94a3b8"
+	ThemeTextColor  = "#f2f0eb"
+	ThemeMutedColor = "#a8adb8"
 	// ThemeDarkTextColor is DARK_TEXT of the TV, used on light buttons.
-	ThemeDarkTextColor = "#070e18"
+	ThemeDarkTextColor = "#12141a"
 )
 
 // Minimum contrast for a theme to be saved. A TV is read from 3 m away, so the main text needs 7:1 (WCAG AAA)

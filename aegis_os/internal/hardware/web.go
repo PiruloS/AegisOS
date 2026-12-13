@@ -1,6 +1,7 @@
 package hardware
 
 import (
+	"aegis/internal/webui"
 	"encoding/json"
 	"net/http"
 )
@@ -212,16 +213,16 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 const hwHTML = `<!doctype html><html><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>Aegis OS Hardware</title>
-<style>
-body{background:#0B0E14;color:#F1F5F9;font-family:sans-serif;margin:0;padding:18px}
+<style>` + webui.Root + `
+body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:18px}
 .wrap{max-width:560px;margin:0 auto}
-.card{background:#121721;border:1px solid #1F2838;border-radius:14px;padding:16px;margin-bottom:14px}
-h2,h3{margin:0 0 10px 0}.muted{color:#94A3B8;font-size:13px}
-input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2A354A;background:#090D16;color:#F1F5F9;margin:6px 0}
-button{background:#38BDF8;color:#08101A;border:0;border-radius:8px;padding:9px 13px;font-weight:700;cursor:pointer;margin-right:6px;margin-top:4px}
-button.sec{background:#1E293B;color:#F1F5F9;border:1px solid #334155}
-button.active{background:#34D399;color:#052E16}
-.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #1E293B;gap:8px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:14px}
+h2,h3{margin:0 0 10px 0}.muted{color:var(--muted);font-size:13px}
+input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);margin:6px 0}
+button{background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;padding:9px 13px;font-weight:700;cursor:pointer;margin-right:6px;margin-top:4px}
+button.sec{background:var(--surface);color:var(--text);border:1px solid var(--border)}
+button.active{background:var(--ok);color:var(--on-accent)}
+.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);gap:8px}
 .row:last-child{border-bottom:0}
 </style></head><body><div class='wrap'>
 <div class='card'><h2>Aegis OS Hardware y Red</h2><div id='sys' class='muted'>Cargando...</div>
@@ -230,7 +231,7 @@ button.active{background:#34D399;color:#052E16}
 <div style='margin-bottom:8px'>Volumen: <input id='vol' type='range' min='0' max='100' value='100' onchange='setVol(this.value)'></div>
 <div id='audio'></div></div>
 <div class='card'><h3>Pantallas</h3>
-<div id='disp_confirm' style='display:none;background:#1E293B;border-radius:10px;padding:10px;margin-bottom:10px'>
+<div id='disp_confirm' style='display:none;background:var(--surface);border-radius:10px;padding:10px;margin-bottom:10px'>
 <b>¿Mantener esta configuracion?</b> <span id='disp_left' class='muted'></span><br>
 <button onclick='dispConfirm(true)'>Mantener</button><button class='sec' onclick='dispConfirm(false)'>Volver a la anterior</button></div>
 <div id='disp_modes'></div><div id='disp_outs' style='margin-top:8px'></div></div>
@@ -242,7 +243,7 @@ button.active{background:#34D399;color:#052E16}
 <div class='card'><h3>Bluetooth</h3>
 <button onclick='btPower(true)'>Encender</button><button class='sec' onclick='btPower(false)'>Apagar</button><button onclick='scanBt()'>Buscar</button>
 <div id='bt_list' style='margin-top:8px'></div></div>
-<a href='/' style='color:#38BDF8;text-decoration:none'>&lt; Volver al Control Remoto</a>
+<a href='/' style='color:var(--accent);text-decoration:none'>&lt; Volver al Control Remoto</a>
 </div><script>
 async function api(u, b){let r=await fetch(u,{method:b?'POST':'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});return r.json();}
 function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');}

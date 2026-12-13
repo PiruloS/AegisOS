@@ -45,12 +45,12 @@ final class PadEditBar {
 
         bar = new LinearLayout(act);
         bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setBackgroundColor(0xEE0B1220);
+        bar.setBackgroundColor(0xEE12141A);
         bar.setPadding(dp(10), dp(6), dp(10), dp(8));
         bar.setVisibility(View.GONE);
 
         info = new TextView(act);
-        info.setTextColor(0xFFF1F5F9);
+        info.setTextColor(0xFFF2F0EB);
         info.setTextSize(12f);
         info.setPadding(dp(2), 0, 0, dp(4));
         bar.addView(info);
@@ -141,12 +141,12 @@ final class PadEditBar {
         b.setText(text);
         b.setAllCaps(false);
         b.setTextSize(12f);
-        b.setTextColor(0xFFF1F5F9);
+        b.setTextColor(0xFFF2F0EB);
         b.setPadding(dp(12), 0, dp(12), 0);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF1E293B);
+        bg.setColor(0xFF1A1E26);
         bg.setCornerRadius(dp(10));
-        bg.setStroke(dp(1), 0xFF334155);
+        bg.setStroke(dp(1), 0xFF2A303B);
         b.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(38));

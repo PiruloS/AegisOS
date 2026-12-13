@@ -71,7 +71,7 @@ inline void draw(SDL_Renderer* ren, const Ctl& c, const Fonts& f, SDL_Rect mr, d
             bool sel = (i == c.foc);
             SDL_Rect rr{mx, my, w, row_h};
             Color bd = it.grabbed ? GOLD_FAV : (sel ? ARCADE_BLUE : CARD_BORDER);
-            blit_rounded_box(ren, rr, px(10), sel ? Color{22, 36, 58, 240} : PILL_BG, bd, sel ? 2 : 1, false);
+            blit_rounded_box(ren, rr, px(10), sel ? Color{42, 48, 59, 240} : PILL_BG, bd, sel ? 2 : 1, false);
             if (add_zone) add_zone(rr, i);
             blit_text(ren, f.small, it.label, it.dim ? MUTED : TEXT, rr.x + px(14), rr.y + px(10), false, {}, rr.w / 2);
             if (!it.value.empty()) {

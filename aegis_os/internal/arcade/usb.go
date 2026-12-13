@@ -1,6 +1,7 @@
 package arcade
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -131,6 +132,10 @@ func (r *USBImportReport) addBiosTree(repo *Repository, dir string) {
 }
 
 func (r *USBImportReport) fail(src string, err error) {
+	if errors.Is(err, ErrImportCanceled) {
+		return
+	}
+	progErr(filepath.Base(src), err)
 	r.Failed++
 	if len(r.Errors) < maxReportErrors {
 		r.Errors = append(r.Errors, filepath.Base(src)+": "+err.Error())
@@ -138,6 +143,8 @@ func (r *USBImportReport) fail(src string, err error) {
 }
 
 func (r *USBImportReport) copy(src, dst string) bool {
+	progPhase("", src)
+	defer progFileDonePath(src)
 	ok, err := copyFile(src, dst)
 	if err != nil {
 		r.fail(src, err)
@@ -154,20 +161,61 @@ func (r *USBImportReport) copy(src, dst string) bool {
 // recognised console folder.
 func ImportFromUSBReport(repo *Repository, volumes []string) USBImportReport {
 	var rep USBImportReport
+	run, berr := beginImport("usb")
+	if berr != nil {
+		rep.fail("usb", berr)
+		return rep
+	}
+	defer run.end()
 	if volumes == nil {
 		volumes = DefaultUSBVolumes()
 	}
 	if err := os.MkdirAll(repo.BiosDir(), 0o755); err != nil {
 		rep.fail(repo.BiosDir(), err)
 	}
-	where := map[string]int{}
-	for _, vol := range volumes {
+	// Pass 1: scan every volume (nothing is copied) so the totals are known before the first copy.
+	plans := make([]*usbPlan, len(volumes))
+	for i, vol := range volumes {
+		if run.canceled.Load() {
+			break
+		}
 		p := planVolume(vol, true)
+		plans[i] = p
+		var bytes int64
+		for _, b := range p.Bios {
+			bytes += fileSizeBytes(b.Src)
+		}
+		for _, r := range p.Roms {
+			bytes += fileSizeBytes(r.Src)
+		}
+		run.addTotal(int64(len(p.Bios)+len(p.Roms)+p.MachinesFiles), bytes)
+		for _, spec := range SystemsOrder {
+			if entries, err := os.ReadDir(filepath.Join(vol, "Arcade", "covers", spec.Key)); err == nil {
+				for _, ce := range entries {
+					if !ce.IsDir() {
+						run.addTotal(1, 0)
+					}
+				}
+			}
+		}
+	}
+	where := map[string]int{}
+	for i, vol := range volumes {
+		p := plans[i]
+		if p == nil || run.canceled.Load() {
+			break
+		}
 		rep.BiosFound += p.biosTotal()
 		rep.RomsFound += p.romTotal()
+		run.setPhase("bios", "")
 		for _, b := range p.Bios {
+			if run.canceled.Load() {
+				break
+			}
 			where[relDir(vol, b.Src)]++
+			progPhase("bios", b.Src)
 			res, berr := repo.InstallBiosAs(b.Src, b.Hint, b.As)
+			progFileDonePath(b.Src)
 			if berr != nil {
 				rep.fail(b.Src, berr)
 				continue
@@ -183,27 +231,34 @@ func ImportFromUSBReport(repo *Repository, volumes []string) USBImportReport {
 			where[relDir(vol, p.Machines)]++
 			c, f := repo.copyBiosFolder(p.Machines, filepath.Join(repo.BiosDir(), "Machines"))
 			rep.Copied += c
+			run.filesDone.Add(int64(p.MachinesFiles))
 			for _, e := range f {
 				rep.Failed++
+				progErr("Machines", errors.New(e))
 				if len(rep.Errors) < maxReportErrors {
 					rep.Errors = append(rep.Errors, e)
 				}
 			}
 		}
+		run.setPhase("copiando", "")
 		for _, r := range p.Roms {
+			if run.canceled.Load() {
+				break
+			}
 			if !r.Meta {
 				where[relDir(vol, r.Src)]++
 			}
 			dstDir := filepath.Join(repo.RomsDir(), r.Sys)
 			rep.copy(r.Src, filepath.Join(dstDir, filepath.Base(r.Src)))
 		}
+		run.setPhase("caratulas", "")
 		for _, spec := range SystemsOrder {
 			covSrc := filepath.Join(vol, "Arcade", "covers", spec.Key)
 			if entries, err := os.ReadDir(covSrc); err == nil {
 				covDst := filepath.Join(repo.CoversDir(), spec.Key)
 				_ = os.MkdirAll(covDst, 0o755)
 				for _, ce := range entries {
-					if !ce.IsDir() {
+					if !ce.IsDir() && !run.canceled.Load() {
 						rep.copy(filepath.Join(covSrc, ce.Name()), filepath.Join(covDst, ce.Name()))
 					}
 				}
@@ -215,6 +270,14 @@ func ImportFromUSBReport(repo *Repository, volumes []string) USBImportReport {
 	}
 	rep.Where, rep.Summary = summarizeWhere(where, rep.BiosFound, rep.RomsFound, rep.Copied)
 	return rep
+}
+
+// fileSizeBytes is the size of a file, 0 when it cannot be read.
+func fileSizeBytes(p string) int64 {
+	if st, err := os.Stat(p); err == nil {
+		return st.Size()
+	}
+	return 0
 }
 
 // relDir is the folder of src relative to vol, with slashes.
@@ -315,11 +378,20 @@ func copyFile(src, dst string) (copied bool, err error) {
 		return false, err
 	}
 	tmp := dst + ".part"
+	var rd io.Reader = in
+	if run := activeRun(); run != nil {
+		if run.canceled.Load() {
+			return false, ErrImportCanceled
+		}
+		pr := &progReader{r: in, run: run}
+		defer func() { run.inflight.Add(-pr.n) }()
+		rd = pr
+	}
 	out, err := os.Create(tmp)
 	if err != nil {
 		return false, err
 	}
-	_, err = io.Copy(out, in)
+	_, err = io.Copy(out, rd)
 	closeErr := out.Close()
 	if err == nil {
 		err = closeErr

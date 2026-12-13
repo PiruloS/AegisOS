@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	Version = "0.8.6"
+	Version = "0.8.7"
 	Phase   = 7
 )
 
@@ -81,6 +81,8 @@ type ArcadeSnapshot struct {
 	NeedsGPUSystems []string `json:"needs_gpu_systems,omitempty"`
 	// Systems is what the TV reads: [{"key":"n64","needs_gpu":true}, ...] for every console.
 	Systems []arcade.SystemFlag `json:"systems,omitempty"`
+	// ImportProgress is the progress bar of any import (USB, explorer, BIOS folder); 0.8.7, see docs/handover/import_088_go.md.
+	ImportProgress arcade.ImportProgress `json:"import_progress"`
 }
 
 type StatusResponse struct {
@@ -254,6 +256,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		Target       string   `json:"target"`
 		Preset       string   `json:"preset"`
 		Path         string   `json:"path"`
+		Dir          string   `json:"dir"` // arcade_import_bios_dir (0.8.7)
 		AutoScrape   *bool    `json:"auto_scrape"`
 		Async        bool     `json:"async"`
 		DryRun       bool     `json:"dry_run"`
@@ -312,13 +315,14 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		impCopy := importTracker.state
 		importTracker.mu.Unlock()
 		return &ArcadeSnapshot{
-			Games:    games,
-			GamesRev: rev,
-			Session:  sess,
-			USB:      arcade.CachedScanUSB(5 * time.Second),
-			Count:    count,
-			Scrape:   &scCopy,
-			Import:   &impCopy,
+			Games:          games,
+			GamesRev:       rev,
+			Session:        sess,
+			USB:            arcade.CachedScanUSB(5 * time.Second),
+			Count:          count,
+			Scrape:         &scCopy,
+			Import:         &impCopy,
+			ImportProgress: arcade.ImportProgressNow(),
 
 			LaunchError:     launchErr,
 			NeedsGPUSystems: arcade.NeedsGPUSystems(),
@@ -639,6 +643,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		}
 		return marshalLine(resp)
 	case "arcade_stop":
+		arcade.CancelImport() // 0.8.7: also stops an import that is running
 		if arcLauncher != nil {
 			arcLauncher.Stop()
 		}
@@ -681,6 +686,14 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 	case "arcade_scrape_cancel":
 		// The TV asks to stop the cover search; progress shows "Cancelado" once it stops.
 		cancelScrape()
+		return marshalLine(StatusResponse{OK: true, Cmd: req.Cmd, Version: Version, Phase: Phase, Arcade: arcadeSnap()})
+	case "arcade_import_bios_dir":
+		if arcRepo == nil {
+			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: "arcade_disabled"})
+		}
+		if err := arcade.StartImportBiosDir(arcRepo, req.Dir); err != nil {
+			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: err.Error(), Arcade: arcadeSnap()})
+		}
 		return marshalLine(StatusResponse{OK: true, Cmd: req.Cmd, Version: Version, Phase: Phase, Arcade: arcadeSnap()})
 	case "arcade_usb_import":
 		if arcRepo == nil {

@@ -20,22 +20,29 @@ struct Color {
     unsigned char a;
 };
 
-constexpr Color BG_TOP{8, 11, 18, 255};
-constexpr Color BG_BOTTOM{4, 6, 10, 255};
-constexpr Color TEXT{241, 245, 249, 255};
-constexpr Color MUTED{148, 163, 184, 255};
-constexpr Color STREAM_RED{239, 68, 68, 255};
-constexpr Color STREAM_RED_SOFT{239, 68, 68, 60};
-constexpr Color ARCADE_BLUE{56, 189, 248, 255};
-constexpr Color ARCADE_BLUE_SOFT{56, 189, 248, 60};
-constexpr Color CARD_BG{14, 19, 31, 224};
-constexpr Color PANEL_BG{12, 16, 26, 208};
-constexpr Color CARD_BORDER{44, 58, 84, 215};
-constexpr Color PILL_BG{15, 21, 34, 232};
-constexpr Color DARK_TEXT{7, 14, 24, 255};
-constexpr Color OK_GREEN{52, 211, 153, 255};
-constexpr Color GOLD_FAV{250, 204, 21, 255};
-
+// 0.8.7 (Big Update): one calm palette. Background #12141A (not pure black), surface #1A1E26, border #2A303B,
+// text #F2F0EB, secondary #A8ADB8, ONE accent #E07A5F (warm coral), ok #6BBF8A, warning #E3B341, error #D96C6C,
+// info #6CA6D9. The old names stay so the screens do not change: STREAM_RED is now the error color (it was also the
+// alarm red), ARCADE_BLUE is the accent (focus and selection), GOLD_FAV the warning amber.
+constexpr Color BG_TOP{18, 20, 26, 255};
+constexpr Color BG_BOTTOM{14, 16, 21, 255};
+constexpr Color TEXT{242, 240, 235, 255};
+constexpr Color MUTED{168, 173, 184, 255};
+constexpr Color ACCENT{224, 122, 95, 255};
+constexpr Color STREAM_RED{217, 108, 108, 255};
+constexpr Color STREAM_RED_SOFT{217, 108, 108, 60};
+constexpr Color ARCADE_BLUE{224, 122, 95, 255};
+constexpr Color ARCADE_BLUE_SOFT{224, 122, 95, 60};
+constexpr Color CARD_BG{26, 30, 38, 230};
+constexpr Color PANEL_BG{26, 30, 38, 215};
+constexpr Color CARD_BORDER{42, 48, 59, 255};
+constexpr Color PILL_BG{26, 30, 38, 236};
+constexpr Color DARK_TEXT{18, 20, 26, 255};
+constexpr Color OK_GREEN{107, 191, 138, 255};
+constexpr Color GOLD_FAV{227, 179, 65, 255};
+constexpr Color WARN_AMBER{227, 179, 65, 255};
+constexpr Color ERROR_RED{217, 108, 108, 255};
+constexpr Color INFO_BLUE{108, 166, 217, 255};
 struct ThemePalette {
     Color bg_top;
     Color bg_bot;
@@ -47,39 +54,40 @@ struct ThemePalette {
     Color border;
 };
 
+// 0.8.7: the 4 themes share the same shape: one accent (primary = arcade), a dark surface that is not pure black and
+// text that reads at 4.5:1 or more (tests/test_palette.cpp checks it with the WCAG formula).
 inline ThemePalette resolve_theme(const std::string& name) {
     if (name == "emerald") {
         return ThemePalette{
-            Color{6, 14, 16, 255}, Color{3, 7, 9, 255},
-            Color{16, 185, 129, 255}, Color{34, 211, 238, 255},
-            Color{10, 24, 26, 226}, Color{8, 19, 21, 210},
-            Color{12, 28, 30, 234}, Color{38, 80, 82, 215}
+            Color{17, 24, 22, 255}, Color{13, 19, 17, 255},
+            Color{95, 191, 149, 255}, Color{95, 191, 149, 255},
+            Color{24, 34, 31, 230}, Color{24, 34, 31, 215},
+            Color{24, 34, 31, 236}, Color{40, 54, 50, 255}
         };
     }
     if (name == "amber") {
         return ThemePalette{
-            Color{16, 12, 8, 255}, Color{8, 6, 4, 255},
-            Color{245, 158, 11, 255}, Color{59, 130, 246, 255},
-            Color{26, 20, 14, 226}, Color{20, 16, 11, 210},
-            Color{30, 23, 16, 234}, Color{86, 66, 40, 215}
+            Color{23, 20, 15, 255}, Color{18, 16, 12, 255},
+            Color{227, 165, 65, 255}, Color{227, 165, 65, 255},
+            Color{33, 28, 21, 230}, Color{33, 28, 21, 215},
+            Color{33, 28, 21, 236}, Color{58, 50, 38, 255}
         };
     }
     if (name == "mono") {
         return ThemePalette{
-            Color{12, 13, 16, 255}, Color{5, 6, 8, 255},
-            Color{226, 232, 240, 255}, Color{148, 163, 184, 255},
-            Color{20, 22, 28, 228}, Color{16, 18, 22, 212},
-            Color{24, 26, 32, 236}, Color{72, 78, 92, 215}
+            Color{20, 21, 24, 255}, Color{16, 17, 20, 255},
+            Color{201, 205, 212, 255}, Color{201, 205, 212, 255},
+            Color{28, 30, 34, 230}, Color{28, 30, 34, 215},
+            Color{28, 30, 34, 236}, Color{48, 51, 58, 255}
         };
     }
     return ThemePalette{
         BG_TOP, BG_BOTTOM,
-        STREAM_RED, ARCADE_BLUE,
+        ACCENT, ACCENT,
         CARD_BG, PANEL_BG,
         PILL_BG, CARD_BORDER
     };
 }
-
 // "#RRGGBB" or "#RRGGBBAA". Returns false and leaves out untouched when the text is not a color.
 inline bool parse_theme_hex(const std::string& s, Color& out) {
     if (s.size() != 7 && s.size() != 9) return false;
@@ -322,6 +330,7 @@ struct DaemonStatus {
     int import_packs = 0;
     int import_bios = 0;
     std::string import_target;
+    std::string import_progress_json;  // 0.8.7: {"import_progress":{...}} or "" (old aegisd)
     std::string import_err;
     bool app_active = false;
     std::string app_name;
@@ -1211,6 +1220,11 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
             st.import_target = detail::extract_str(imp_obj, "target_root", "");
             st.import_err = detail::extract_str(imp_obj, "error", "");
         }
+        // 0.8.7: the progress bar of an import (importui.hpp parses it; kept as text so a change redraws the TV)
+        {
+            const std::string ip = detail::extract_slice(arc_obj, "import_progress", '{', '}');
+            st.import_progress_json = ip.empty() ? std::string() : "{\"import_progress\":" + ip + "}";
+        }
         std::string le_obj = detail::extract_slice(arc_obj, "launch_error", '{', '}');
         if (!le_obj.empty()) {
             st.launch_seq = detail::extract_int(le_obj, "seq", -1);
@@ -1267,7 +1281,7 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
         a.name = detail::extract_str(a_obj, "name", "");
         a.short_label = detail::extract_str(a_obj, "short", "");
         a.tag = detail::extract_str(a_obj, "tag", "");
-        a.color_hex = detail::extract_str(a_obj, "color", "#EF4444");
+        a.color_hex = detail::extract_str(a_obj, "color", "#E07A5F");  // 0.8.7: default = the accent, not alarm red
         a.kind = detail::extract_str(a_obj, "kind", "");
         a.url = detail::extract_str(a_obj, "url", "");
         a.icon_path = detail::extract_str(a_obj, "icon_path", "");

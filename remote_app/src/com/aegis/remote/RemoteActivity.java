@@ -1125,8 +1125,8 @@ public class RemoteActivity extends Activity implements RemoteClient.Callback {
             float d = getResources().getDisplayMetrics().density;
             reconnectBanner = new TextView(this);
             reconnectBanner.setPadding(Math.round(14 * d), Math.round(10 * d), Math.round(14 * d), Math.round(10 * d));
-            reconnectBanner.setTextColor(0xFF08101A);
-            reconnectBanner.setBackgroundColor(0xF2FACC15);
+            reconnectBanner.setTextColor(0xFF12141A);
+            reconnectBanner.setBackgroundColor(0xF2E3B341);
             reconnectBanner.setTextSize(14f);
             reconnectBanner.setGravity(Gravity.CENTER);
             reconnectBanner.setClickable(true);

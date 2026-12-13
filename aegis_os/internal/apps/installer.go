@@ -132,7 +132,7 @@ func InstallNativeAppDetailed(pkgOrPath, rawName, rawColor, statePath string) (I
 	}
 	col := strings.TrimSpace(rawColor)
 	if col == "" {
-		col = "#38BDF8"
+		col = "#E07A5F"
 	}
 
 	capp := state.CustomWebApp{

@@ -50,7 +50,7 @@ var junkExt = map[string]bool{
 	".gif": true, ".bmp": true, ".url": true, ".md": false, ".pdf": true, ".srm": true, ".sav": true, ".state": true,
 	".cfg": true, ".dat": true, ".log": true, ".tmp": true, ".part": true, ".bak": true, ".sha1": true, ".md5": true,
 	".torrent": true, ".exe": true, ".dll": true, ".bat": true, ".scr": true, ".lnk": true, ".html": true, ".htm": true,
-	".json": true, ".csv": true, ".sfv": true, ".nomedia": true, ".ds_store": true, ".ini~": true,
+	".json": true, ".csv": true, ".jar": true, ".sfv": true, ".nomedia": true, ".ds_store": true, ".ini~": true,
 }
 
 // ambiguousExt cannot tell the console by themselves, so they count as games only inside a console folder.
@@ -85,6 +85,7 @@ type planBios struct {
 	Hint  string // folder name the file came from
 	As    string // catalog name when found by MD5 under another name
 	Key   string // destination, lower case: duplicates share it
+	Checked bool // the MD5 was really computed (false: file too big or hash budget used up)
 	Valid bool   // MD5 equals the catalog's
 	ByMD5 bool
 }
@@ -103,8 +104,9 @@ type usbPlan struct {
 	Visited       int
 	Truncated     bool
 
-	hash   bool
-	hashed int64
+	maxDepth int // 0 = scanMaxDepth
+	hash     bool
+	hashed   int64
 	byKey  map[string]int
 	byRom  map[string]bool
 }
@@ -182,7 +184,11 @@ func (p *usbPlan) countFiles(dir string) int {
 }
 
 func (p *usbPlan) walk(dir string, depth int, sys string, pack bool) {
-	if depth > scanMaxDepth || p.Visited > scanMaxEntries {
+	limit := scanMaxDepth
+	if p.maxDepth > 0 {
+		limit = p.maxDepth
+	}
+	if depth > limit || p.Visited > scanMaxEntries {
 		p.Truncated = p.Truncated || p.Visited > scanMaxEntries
 		return
 	}
@@ -234,7 +240,7 @@ func (p *usbPlan) file(full, name, low, parent, sys string, pack bool) {
 		if ent, ok := findBiosEntry(low); ok {
 			c.Key = strings.ToLower(ent.File)
 			if len(ent.MD5) > 0 && p.hash {
-				c.Valid = p.md5Is(full, ent.MD5)
+				c.Valid, c.Checked = p.md5Check(full, ent.MD5)
 			}
 		}
 		p.addBios(c)
@@ -284,14 +290,18 @@ func IsBiosFileNameCatalog(low string) bool {
 	return ok
 }
 
-func (p *usbPlan) md5Is(full string, want []string) bool {
+// md5Check says whether the file matches one of want, and whether the checksum could be computed at all.
+func (p *usbPlan) md5Check(full string, want []string) (match, checked bool) {
 	info, err := os.Stat(full)
 	if err != nil || info.Size() > scanMaxHashMB<<20 || p.hashed+info.Size() > scanHashBudget {
-		return false
+		return false, false
 	}
 	p.hashed += info.Size()
 	sum, err := fileMD5(full)
-	return err == nil && containsString(want, sum)
+	if err != nil {
+		return false, false
+	}
+	return containsString(want, sum), true
 }
 
 // romCounts counts planned games (not metadata) per system.

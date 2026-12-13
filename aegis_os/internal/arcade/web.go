@@ -1,6 +1,7 @@
 package arcade
 
 import (
+	"aegis/internal/webui"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -18,9 +19,9 @@ type WebManager struct {
 	StatePath  string
 	StatusMeta func() (ip string, pin string)
 
-	scraping         atomic.Bool
-	mu               sync.Mutex
-	scrapeProgress   ScrapeProgress
+	scraping       atomic.Bool
+	mu             sync.Mutex
+	scrapeProgress ScrapeProgress
 }
 
 // NewWebManager creates a WebManager wired to repo and optional launcher.
@@ -46,6 +47,9 @@ func (wm *WebManager) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/arcade/volumes", wm.handleVolumes)
 	mux.HandleFunc("/api/arcade/browse", wm.handleBrowse)
 	mux.HandleFunc("/api/arcade/smart_import", wm.handleSmartImport)
+	mux.HandleFunc("/api/arcade/import_progress", wm.handleImportProgress)
+	mux.HandleFunc("/api/arcade/import_cancel", wm.handleImportCancel)
+	mux.HandleFunc("/api/arcade/import_bios_dir", wm.handleImportBiosDir)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -101,6 +105,7 @@ func (wm *WebManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"scrapeDownloaded": prog.Downloaded,
 		"scrapeCurrent":    prog.Current,
 		"usb":              CachedScanUSB(5 * time.Second),
+		"import_progress":  ImportProgressNow(),
 		"session":          sess,
 		"bios": map[string]bool{
 			"neogeo": wm.Repo.IsBiosPresent("neogeo.zip", ""),
@@ -259,6 +264,33 @@ func (wm *WebManager) handleSmartImport(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "report": rep})
 }
 
+// handleImportProgress is the cheap read the page polls every second (no game list).
+func (wm *WebManager) handleImportProgress(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, ImportProgressNow())
+}
+
+func (wm *WebManager) handleImportCancel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method_not_allowed"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": CancelImport()})
+}
+
+// handleImportBiosDir starts "Importar BIOS de esta carpeta" and answers at once; the page reads the result from
+// import_progress.bios_result.
+func (wm *WebManager) handleImportBiosDir(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method_not_allowed"})
+		return
+	}
+	if err := StartImportBiosDir(wm.Repo, r.URL.Query().Get("dir")); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (wm *WebManager) handleArcadeHTML(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(arcadeHTML))
@@ -267,32 +299,34 @@ func (wm *WebManager) handleArcadeHTML(w http.ResponseWriter, r *http.Request) {
 const arcadeHTML = `<!doctype html><html><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>Aegis OS // Gestor Arcade</title>
-<style>
-*{box-sizing:border-box}body{background:#070A12;color:#F1F5F9;font-family:system-ui,sans-serif;margin:0;padding:20px}
+<style>` + webui.Root + `
+*{box-sizing:border-box}body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;margin:0;padding:20px}
 .wrap{max-width:880px;margin:0 auto}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:10px}
-.brand{font-size:22px;font-weight:700}.brand span{color:#38BDF8}
-.pill{background:#121826;border:1px solid #263147;padding:7px 14px;border-radius:999px;font-size:13px;color:#94A3B8;text-decoration:none}
-.card{background:#101624;border:1px solid #222D44;border-radius:18px;padding:20px;margin-bottom:16px}
-h3{margin:0 0 12px 0;font-size:16px;color:#38BDF8}
+.brand{font-size:22px;font-weight:700}.brand span{color:var(--accent)}
+.pill{background:var(--surface);border:1px solid var(--border);padding:7px 14px;border-radius:999px;font-size:13px;color:var(--muted);text-decoration:none}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:20px;margin-bottom:16px}
+h3{margin:0 0 12px 0;font-size:16px;color:var(--accent)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-select,input[type=file]{background:#090D16;color:#F1F5F9;border:1px solid #2B3954;border-radius:10px;padding:10px 12px;font-size:14px;flex:1;min-width:190px}
-button{background:#38BDF8;color:#06101B;border:none;border-radius:10px;padding:11px 18px;font-weight:700;font-size:14px;cursor:pointer}
-button.alt{background:#1B253A;color:#E2E8F0;border:1px solid #2E3D59}
-button.play{background:#16A34A;color:#F8FAFC;padding:6px 12px;font-size:12px;margin-right:6px}
-button.del{background:#3F1D24;color:#FCA5A5;padding:6px 10px;font-size:12px}
+select,input[type=file]{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:14px;flex:1;min-width:190px}
+button{background:var(--accent);color:var(--on-accent);border:none;border-radius:10px;padding:11px 18px;font-weight:700;font-size:14px;cursor:pointer}
+button.alt{background:var(--surface);color:var(--text);border:1px solid var(--border)}
+button.play{background:var(--ok);color:var(--on-accent);padding:6px 12px;font-size:12px;margin-right:6px}
+button.del{background:var(--surface);color:var(--err);border:1px solid var(--err);padding:6px 10px;font-size:12px}
 .bios{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
-.tag{padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid #2A354D;background:#0B101B}
-.ok{border-color:#16A34A;color:#86EFAC;background:#0B2616}.miss{border-color:#EF4444;color:#FCA5A5;background:#2A1016}
-.bar{height:8px;background:#090D16;border-radius:99px;overflow:hidden;margin-top:12px;display:none}
-.fill{height:100%;width:0%;background:linear-gradient(90deg,#EF4444,#38BDF8);transition:width .15s}
-.msg{font-size:13px;color:#94A3B8;margin-top:10px}
+.tag{padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--border);background:var(--surface)}
+.ok{border-color:var(--ok);color:var(--ok);background:var(--surface)}.miss{border-color:var(--err);color:var(--err);background:var(--surface)}
+.bar{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:12px;display:none}
+.fill{height:100%;width:0%;background:var(--accent);transition:width .15s}
+.msg{font-size:13px;color:var(--muted);margin-top:10px}
+.pbar{height:14px;background:var(--bg);border:1px solid var(--border);border-radius:99px;overflow:hidden;margin:10px 0}
+.pfill{height:100%;width:0%;background:var(--accent);transition:width .4s}
 table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
-th,td{text-align:left;padding:9px 8px;border-bottom:1px solid #1C2538}
-th{color:#94A3B8;font-weight:600}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--border)}
+th{color:var(--muted);font-weight:600}
 </style></head><body><div class='wrap'>
 <div class='top'><div class='brand'>Aegis <span>OS</span> // Gestor Arcade</div>
-<a class='pill' href='/'>Control Remoto APK</a></div>
+<a class='pill' href='/AegisRemote.apk' download>Control Remoto APK</a></div>
 <div class='card'><h3>Subir Juegos (ROMs) o BIOS por Wi-Fi</h3>
 <div class='row'><select id='dest'>
 <option value='rom:neogeo'>Neo Geo (.zip/.7z)</option>
@@ -319,13 +353,21 @@ th{color:#94A3B8;font-weight:600}
 <div class='row' style='margin-bottom:10px'>
 <select id='expVol' onchange='loadBrowse(this.value)'></select>
 <select id='expDest'></select>
-<button onclick='importPath(curExpPath)'>Importar Carpeta Actual</button>
+<button onclick='importPath(curExpPath)'>Importar ROMs y carátulas</button>
+<button class='alt' onclick='runScraper()'>Solo buscar carátulas</button>
+<button class='alt' onclick='importBiosDir(curExpPath)'>Importar BIOS de esta carpeta</button>
 </div>
+<div id='impCard' style='display:none;margin-bottom:10px'>
+<div id='impTxt' class='msg' style='margin:0;color:var(--text)'></div>
+<div class='pbar'><div id='impFill' class='pfill'></div></div>
+<div class='row'><span id='impSub' class='msg' style='margin:0;flex:1'></span>
+<button id='impCancel' class='alt' onclick='cancelImport()'>Cancelar importación</button></div>
+<div id='impRes' class='msg'></div></div>
 <div id='expPath' class='msg' style='margin-bottom:8px'></div>
 <div id='expList'>Cargando discos...</div>
 </div>
 <div class='card'><div class='top' style='margin-bottom:8px'><h3>Catalogo & Caratulas</h3>
-<button onclick='runScraper()'>Buscar Caratulas (Internet)</button></div>
+<button class='alt' onclick='runScraper()'>Solo buscar carátulas</button></div>
 <div id='games'>Cargando...</div></div></div>
 <script>
 async function refresh(){
@@ -401,6 +443,43 @@ if(d.ok){const rp=d.report;document.getElementById('status').textContent='Import
 else{document.getElementById('status').textContent='Error importando: '+d.error;}}
 document.getElementById('expList').addEventListener('click',ev=>{const b=ev.target.closest('button[data-path]');if(!b)return;
 if(b.dataset.act==='open')loadBrowse(b.dataset.path);else importPath(b.dataset.path);});
+function nf(n){return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,".");}
+function gb(b){return (b/1073741824).toFixed(1).replace(".",",");}
+function etaTxt(s){if(!s)return "";if(s<60)return "quedan menos de 1 min";if(s<5400)return "quedan ~"+Math.ceil(s/60)+" min";return "quedan ~"+(s/3600).toFixed(1).replace(".",",")+" h";}
+let impWasActive=false;
+function biosResTxt(b){if(!b)return "";
+let s="BIOS: "+b.copied+" copiadas, "+b.already_present+" ya estaban, "+b.skipped_unknown+" no reconocidas, "+b.bad_md5+" con MD5 malo";
+if(b.bad_md5_files&&b.bad_md5_files.length)s+=" ("+b.bad_md5_files.slice(0,3).join(", ")+")";
+const m=b.missing_needed_for_your_roms||[];
+s+=m.length?". Aún faltan para tus juegos: "+m.map(g=>g.label).join(", "):". No falta ninguna BIOS para tus juegos";
+if(b.failed)s+=". FALLARON "+b.failed+": "+(b.errors||[]).slice(0,2).join(" | ");
+return s;}
+function showProgress(p){
+const card=document.getElementById("impCard");
+if(!p||(!p.active&&p.phase!=="listo")){if(!impWasActive)card.style.display="none";return;}
+card.style.display="block";
+const names={contando:"Contando archivos…",copiando:"Copiando",extrayendo:"Extrayendo",bios:"Importando BIOS",caratulas:"Copiando carátulas",listo:"Listo"};
+let t=names[p.phase]||p.phase;
+if(p.phase!=="contando"&&p.phase!=="listo"){
+const plus=p.total_partial?"+":"";
+t+=" "+nf(p.files_done)+" de "+nf(p.files_total)+plus;
+if(p.bytes_total>0)t+=" · "+gb(p.bytes_done)+" de "+gb(p.bytes_total)+" GB";
+const e=etaTxt(p.eta_seconds);if(e&&!p.total_partial)t+=" · "+e;}
+else if(p.phase==="listo"){t=p.canceled?"Cancelado en "+nf(p.files_done)+" de "+nf(p.files_total):"Listo: "+nf(p.files_done)+" archivos";if(p.errors)t+=" · "+p.errors+" errores. Último: "+p.last_error;}
+document.getElementById("impTxt").textContent=t;
+document.getElementById("impFill").style.width=(p.percent||0)+"%";
+document.getElementById("impSub").textContent=p.active?(p.current||""):"";
+document.getElementById("impCancel").style.display=p.active?"":"none";
+document.getElementById("impRes").textContent=(!p.active&&p.bios_result)?biosResTxt(p.bios_result):"";
+if(impWasActive&&!p.active)refresh();
+impWasActive=p.active;}
+async function pollImport(){try{const r=await fetch("/api/arcade/import_progress");showProgress(await r.json());}catch(e){}}
+async function cancelImport(){await fetch("/api/arcade/import_cancel",{method:"POST"});pollImport();}
+async function importBiosDir(p){
+const r=await fetch("/api/arcade/import_bios_dir?dir="+encodeURIComponent(p),{method:"POST"});const d=await r.json();
+if(!d.ok){document.getElementById("status").textContent=d.error==="import_already_running"?"Ya hay una importación en curso.":"No se pudo importar BIOS: "+d.error;return;}
+impWasActive=true;pollImport();}
+setInterval(pollImport,1000);pollImport();
 initExplorer();
 refresh();
 </script></body></html>`
