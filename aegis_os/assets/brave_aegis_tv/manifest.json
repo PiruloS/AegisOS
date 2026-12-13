@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Aegis TV Remote Companion",
+  "name": "Aegis Web Companion",
   "version": "1.0.0",
   "description": "Kiosk scrollbar suppression, D-Pad spatial focus highlights, and remote control HUD for Aegis OS web apps.",
+  "permissions": ["clipboardRead"],
   "content_scripts": [
     {
       "matches": ["<all_urls>"],

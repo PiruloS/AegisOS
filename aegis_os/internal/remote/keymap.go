@@ -104,11 +104,10 @@ func ValidateRetroAction(action string) bool {
 	return retroActions[action]
 }
 
-// MapLaunchPackage converts Android/remote package IDs to Aegis Linux targets.
+// MapLaunchPackage converts the "pkg" of a launch command to an Aegis target. An app id (from the "apps" command)
+// passes through. The two com.* names are only for phones with the APK 1.2.3 or older.
 func MapLaunchPackage(pkg string) string {
 	switch strings.TrimSpace(pkg) {
-	case "org.xbmc.kodi":
-		return "kodi"
 	case "com.retroarch":
 		return "retroarch"
 	case "com.phlox.tvwebbrowser":

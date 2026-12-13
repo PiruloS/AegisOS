@@ -69,6 +69,24 @@ var prefDefs = []PrefDef{
 	{Key: "runahead", Kind: "enum", Values: []string{"0", "1", "2"}, Default: "0", Scopes: scopesSG},
 	// shader: "none" or a preset that ships in the ISO (ShaderPresets). Hidden and ignored without a real GPU.
 	{Key: "shader", Kind: "shader", Default: "none", Scopes: scopesSG},
+	// R2 P2-06: performance profile per console or game. "light" switches the costly extras off (see lightProfile).
+	{Key: "perf", Kind: "enum", Values: []string{"normal", "light"}, Default: "normal", Scopes: scopesSG},
+}
+
+// lightProfile are the values the "light" performance profile forces. A choice made in a MORE specific layer than
+// the one that set the profile still wins (game over console over global); a global choice does not.
+var lightProfile = map[string]string{"rewind": "false", "runahead": "0", "shader": "none", "smooth": "false", "frame_delay": "0"}
+
+func prefRank(source string) int {
+	switch source {
+	case ScopeGlobal:
+		return 1
+	case ScopeSystem:
+		return 2
+	case ScopeGame:
+		return 3
+	}
+	return 0
 }
 
 // ErrUnavailable: the setting does not apply to this console (run-ahead on a heavy core, shader without presets).
@@ -462,6 +480,13 @@ func (p RetroPrefs) Effective(system, file string) map[string]EffPref {
 			e = EffPref{v, ScopeGame}
 		}
 		out[d.Key] = e
+	}
+	if perf := out["perf"]; perf.Value == "light" {
+		for k, v := range lightProfile {
+			if e := out[k]; prefRank(e.Source) < prefRank(perf.Source) {
+				out[k] = EffPref{v, perf.Source}
+			}
+		}
 	}
 	return out
 }

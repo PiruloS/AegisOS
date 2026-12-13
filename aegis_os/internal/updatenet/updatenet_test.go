@@ -2,6 +2,7 @@ package updatenet
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -372,5 +373,86 @@ func TestChangedFileRefused(t *testing.T) {
 	codeIs(t, err, CodeBadPackage)
 	if _, e := os.Stat(FinalDir(cfg.Dir, "1.3.0")); e == nil {
 		t.Fatal("a folder was left for a changed file")
+	}
+}
+
+func makeZip(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for n, d := range files {
+		w, err := zw.Create(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write(d)
+	}
+	zw.Close()
+	return b.Bytes()
+}
+
+func TestDefaultSlackIs512MiB(t *testing.T) {
+	var c Config
+	c.defaults()
+	if c.Slack != 512<<20 {
+		t.Fatalf("slack %d", c.Slack)
+	}
+}
+
+// U-M3: a zip weighs little but opens big; the space is measured again after the download.
+func TestZipRealSizeNeedsSpace(t *testing.T) {
+	pub, priv := keys(t)
+	files := goodFiles(priv, "1.3.0")
+	files["boot/big.bin"] = make([]byte, 30<<20) // compresses to a few KB
+	pkg := makeZip(t, files)
+	if len(pkg) > 1<<20 {
+		t.Fatalf("zip too big for the test: %d", len(pkg))
+	}
+	f := newFake(t, pkg, "v1.3.0")
+	cfg := cfgFor(t, f, pub, "1.2.0")
+	cfg.Slack = 1 << 20
+	calls := 0
+	cfg.FreeBytes = func(string) (uint64, error) { // enough for the package, not for what is inside
+		calls++
+		return 20 << 20, nil
+	}
+	rel, err := Check(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Download(context.Background(), cfg, rel)
+	codeIs(t, err, CodeNoSpace)
+	if calls != 2 {
+		t.Fatalf("FreeBytes calls: %d (want 2: before and after the download)", calls)
+	}
+	if ents, _ := os.ReadDir(filepath.Join(cfg.Dir, ".net")); len(ents) != 0 {
+		t.Fatalf("left over: %v", ents)
+	}
+	cfg.FreeBytes = func(string) (uint64, error) { return 100 << 20, nil }
+	if _, err := Download(context.Background(), cfg, rel); err != nil {
+		t.Fatalf("with space: %v", err)
+	}
+}
+
+func TestRemoveDownloadedAndCleanWork(t *testing.T) {
+	d := t.TempDir()
+	for _, n := range []string{"net-1.0.0", "net-1.1.0", "other", ".net"} {
+		_ = os.MkdirAll(filepath.Join(d, n, "boot"), 0o755)
+	}
+	_ = os.WriteFile(filepath.Join(d, "net-file"), []byte("x"), 0o644) // a file, not a package
+	if n := RemoveDownloaded(d, filepath.Join(d, "net-1.1.0")); n != 1 {
+		t.Fatalf("removed %d", n)
+	}
+	for n, want := range map[string]bool{"net-1.0.0": false, "net-1.1.0": true, "other": true, "net-file": true} {
+		if _, err := os.Stat(filepath.Join(d, n)); (err == nil) != want {
+			t.Errorf("%s present=%v want %v", n, err == nil, want)
+		}
+	}
+	if n := RemoveDownloaded(d, ""); n != 1 {
+		t.Fatalf("removed %d", n)
+	}
+	CleanWork(d)
+	if _, err := os.Stat(filepath.Join(d, ".net")); err == nil {
+		t.Fatal(".net still there")
 	}
 }

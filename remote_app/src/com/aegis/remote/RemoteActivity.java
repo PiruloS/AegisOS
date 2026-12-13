@@ -131,6 +131,7 @@ public class RemoteActivity extends Activity implements RemoteClient.Callback {
     protected void onResume() {
         super.onResume();
         client.setCallback(this);
+        if (client.isConnected()) client.sendApps();
         // Mantener la pantalla encendida mientras se usa el mando.
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // Reactiva el latido; si la conexion se cerro por estar en segundo plano, reconecta.
@@ -264,14 +265,14 @@ public class RemoteActivity extends Activity implements RemoteClient.Callback {
         });
 
         // Quick launch chips
-        bindLaunch(R.id.btn_quick_goplus, "com.golite.gnulatv");
-        bindLaunch(R.id.btn_quick_tvbro, "com.phlox.tvwebbrowser");
-        bindLaunch(R.id.btn_quick_kodi, "org.xbmc.kodi");
-        bindLaunch(R.id.btn_quick_smarttube, "org.smarttube.stable");
-        bindLaunch(R.id.btn_quick_retroarch, "com.retroarch");
+        findViewById(R.id.btn_quick_games).setOnClickListener(v -> {
+            haptic();
+            client.sendMode("arcade");
+        });
+        bindLaunch(R.id.btn_quick_browser, "browser");
 
         // Controles web: atras, pestanas, zoom y teclas de video para el navegador de Aegis OS.
-        View quickBrowser = findViewById(R.id.btn_quick_tvbro);
+        View quickBrowser = findViewById(R.id.btn_quick_browser);
         if (quickBrowser != null && quickBrowser.getParent() instanceof LinearLayout) {
             float dens = getResources().getDisplayMetrics().density;
             LinearLayout quickRow = (LinearLayout) quickBrowser.getParent();
@@ -326,10 +327,6 @@ public class RemoteActivity extends Activity implements RemoteClient.Callback {
         });
         updateGyroUi();
 
-        findViewById(R.id.btn_mouse_left).setOnClickListener(v -> {
-            haptic();
-            client.sendMouseClick(0);
-        });
         findViewById(R.id.btn_mouse_right).setOnClickListener(v -> {
             haptic();
             client.sendMouseClick(1);
@@ -371,6 +368,7 @@ public class RemoteActivity extends Activity implements RemoteClient.Callback {
         panelControlTv.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         panelArcade.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
         panelApps.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+        if (idx == 2 && client.isConnected()) client.sendApps(); // lista al dia cada vez que se abre la pestana
         panelSettings.setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
         if (idx != 0 && keyboardDrawer.getVisibility() == View.VISIBLE) {
             setKeyboardDrawerOpen(false);
@@ -883,19 +881,30 @@ public class RemoteActivity extends Activity implements RemoteClient.Callback {
         }
     }
 
+    /** Apps reales de la TV: cada item es {id, nombre}. */
+    private java.util.List<String[]> tvApps = new java.util.ArrayList<>();
+
+    @Override
+    public void onApps(java.util.List<String[]> apps) {
+        tvApps = apps;
+        populateAppsTab();
+    }
+
     private void populateAppsTab() {
         LinearLayout container = findViewById(R.id.list_apps_container);
+        container.removeAllViews();
         float d = getResources().getDisplayMetrics().density;
-        String[][] entries = {
-                {"GoPlusTV+", getString(R.string.app_goplus_desc), "com.golite.gnulatv"},
-                {"SmartTube", getString(R.string.app_smarttube_desc), "org.smarttube.stable"},
-                {"Kodi", getString(R.string.app_kodi_desc), "org.xbmc.kodi"},
-                {"TV Bro", getString(R.string.app_tvbro_desc), "com.phlox.tvwebbrowser"},
-                {"RetroArch", getString(R.string.app_retroarch_desc), "com.retroarch"}
-        };
-        for (final String[] item : entries) {
+        // La lista sale de la TV (comando "apps"). Mientras no llega, o si la TV es vieja, se avisa en un texto.
+        if (tvApps.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(R.string.apps_empty);
+            empty.setTextColor(getColor(R.color.text_secondary));
+            empty.setPadding(0, 0, 0, Math.round(10 * d));
+            container.addView(empty);
+        }
+        for (final String[] item : tvApps) {
             Button btn = new Button(this);
-            btn.setText(item[0] + "  •  " + item[1]);
+            btn.setText(item[1]);
             btn.setAllCaps(false);
             btn.setTextColor(getColor(R.color.text_primary));
             btn.setBackgroundResource(R.drawable.bg_remote_btn);
@@ -905,7 +914,7 @@ public class RemoteActivity extends Activity implements RemoteClient.Callback {
             btn.setLayoutParams(lp);
             btn.setOnClickListener(v -> {
                 haptic();
-                client.sendLaunch(item[2]);
+                client.sendLaunch(item[0]);
             });
             container.addView(btn);
         }
@@ -1113,6 +1122,7 @@ public class RemoteActivity extends Activity implements RemoteClient.Callback {
         hideReconnectBanner();
         if (virtualGamepad != null) virtualGamepad.setPlayerSlot(playerSlot);
         updateConsoleUi(client.getActiveConsole());
+        client.sendApps();
         haptic();
         Toast.makeText(this, getString(R.string.reconnected), Toast.LENGTH_SHORT).show();
     }

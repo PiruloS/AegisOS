@@ -6,6 +6,7 @@ package main
 //	update_net_check                  ask GitHub (a few seconds) -> check {current, latest, newer, url, size, notes, signed}
 //	update_net_download {apply?}      job: ask, download, unpack, check the signature, then (apply != false) Apply
 //	update_net_status                 source, last check and the download job (the TV polls it)
+//	update_net_cancel                 stop the download job that runs now (U-B3)
 //	update_source_set {owner, repo}   change where updates come from (default PiruloS/AegisOS)
 //	update_pkg_sig {path}             "valid" | "unsigned" | "bad_signature" for a package folder (USB packages: M-5)
 //
@@ -16,6 +17,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -71,9 +73,10 @@ type NetResponse struct {
 }
 
 var netSvc = struct {
-	mu   sync.Mutex
-	last *updatenet.Release
-	job  NetJob
+	mu     sync.Mutex
+	last   *updatenet.Release
+	job    NetJob
+	cancel context.CancelFunc // of the running job (nil when none)
 }{}
 
 // Replaced by tests.
@@ -140,12 +143,21 @@ func netFail(resp *NetResponse, err error) {
 }
 
 func startNetDownload(apply bool) (NetJob, bool) {
+	// U-B2: while internal/update writes a package, a new download could delete the folder it is reading.
+	updSvc.mu.Lock()
+	applying := updSvc.job.Running && updSvc.job.Kind == "apply"
+	updSvc.mu.Unlock()
 	netSvc.mu.Lock()
-	if netSvc.job.Running {
+	if applying || netSvc.job.Running {
 		j := netSvc.job
 		netSvc.mu.Unlock()
+		if applying && !j.Running {
+			j = NetJob{Done: true, Code: "busy", Detail: "se esta instalando una actualizacion"}
+		}
 		return j, false
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+	netSvc.cancel = cancel
 	netSvc.job = NetJob{Running: true, Step: "check"}
 	netSvc.mu.Unlock()
 	set := func(f func(*NetJob)) {
@@ -157,13 +169,24 @@ func startNetDownload(apply bool) (NetJob, bool) {
 		set(func(j *NetJob) { j.Step, j.DoneBytes, j.TotalBytes = p.Step, p.Done, p.Total })
 	})
 	go func() {
-		err := runNetDownload(cfg, apply, set)
-		set(func(j *NetJob) {
-			j.Running, j.Done, j.OK = false, true, err == nil
-			if err != nil {
-				j.Code, j.Detail = updatenet.CodeOf(err)
+		var err error
+		// U-B3: a panic must not leave Running fixed for ever.
+		defer func() {
+			if r := recover(); r != nil {
+				err = &updatenet.Error{Code: updatenet.CodeDownload, Detail: fmt.Sprint("error interno: ", r)}
 			}
-		})
+			cancel()
+			netSvc.mu.Lock()
+			netSvc.cancel = nil
+			netSvc.mu.Unlock()
+			set(func(j *NetJob) {
+				j.Running, j.Done, j.OK = false, true, err == nil
+				if err != nil {
+					j.Code, j.Detail = updatenet.CodeOf(err)
+				}
+			})
+		}()
+		err = runNetDownload(ctx, cfg, apply, set)
 	}()
 	netSvc.mu.Lock()
 	j := netSvc.job
@@ -171,9 +194,7 @@ func startNetDownload(apply bool) (NetJob, bool) {
 	return j, true
 }
 
-func runNetDownload(cfg updatenet.Config, apply bool, set func(func(*NetJob))) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
-	defer cancel()
+func runNetDownload(ctx context.Context, cfg updatenet.Config, apply bool, set func(func(*NetJob))) error {
 	rel, err := updatenet.Check(ctx, cfg)
 	if rel != nil {
 		netSvc.mu.Lock()
@@ -247,6 +268,14 @@ func updateNetCommand(line string) []byte {
 		resp.Check, resp.Source = last, &src
 		if j.Running || j.Done {
 			resp.Job = &j
+		}
+	case "update_net_cancel":
+		// U-B3: stop the running download (the job ends with code canceled). Nothing running: ok, nothing to do.
+		netSvc.mu.Lock()
+		cancel := netSvc.cancel
+		netSvc.mu.Unlock()
+		if cancel != nil {
+			cancel()
 		}
 	case "update_source_set":
 		if !updatenet.ValidSource(req.Owner, req.Repo) {

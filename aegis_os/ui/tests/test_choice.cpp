@@ -48,10 +48,11 @@ int main() {
         };
         pg.start(env, 0, "", false);
         assert(!pg.pop.open);
-        assert(!pg.accept(env) && pg.pop.open && pg.pop.labels.size() == 5);
+        assert(!pg.accept(env) && pg.pop.open && pg.pop.labels.size() == 6);  // 0.9.0: Nunca, 15, 30 min, 1, 2, 4 horas
         pg.on_dir("down", env);
         pg.on_dir("down", env);
-        assert(pg.pop.idx == 2);
+        pg.on_dir("down", env);
+        assert(pg.pop.idx == 3);  // 1 hora
         pg.accept(env);
         assert(!pg.pop.open);
         bool found = false;

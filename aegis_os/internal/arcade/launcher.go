@@ -47,13 +47,13 @@ type Launcher struct {
 	RemapDir  string
 	// launchSys/launchFile name the game being started (set under mu); the fallback restart reuses them.
 	launchSys, launchFile string
-	mu               sync.Mutex
-	activeCmd     *exec.Cmd
-	activeTitle   string
-	activeSystem  string
-	activeRom     string
-	activeCore    string
-	scaledDisplay bool
+	mu                    sync.Mutex
+	activeCmd             *exec.Cmd
+	activeTitle           string
+	activeSystem          string
+	activeRom             string
+	activeCore            string
+	scaledDisplay         bool
 	// done[cmd] is closed once cmd exited and watchRetroProcess finished its bookkeeping.
 	done map[*exec.Cmd]chan struct{}
 	// detached is a game being replaced on purpose: its exit must not clear the session or fire OnConsole.
@@ -427,6 +427,9 @@ func (l *Launcher) watchRetroProcess(c *exec.Cmd, lf *os.File) {
 			// Ended inside the first seconds with an error: tell the TV why (log tail).
 			tail := readLogTail(logPath, 24<<10)
 			if failedEarly(time.Since(begun), stopped, waitErr != nil, tail) {
+				l.publishEarlyExit(sysKey, soft, logPath)
+			} else if droppedMidGame(time.Since(begun), stopped, waitErr != nil) {
+				// P1-10: the game died on its own after it had started: tell the TV (it shows the same notice).
 				l.publishEarlyExit(sysKey, soft, logPath)
 			}
 		}

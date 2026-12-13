@@ -236,7 +236,7 @@ func TestRemoteProtocolEndToEnd(t *testing.T) {
 		`{"cmd":"key","code":19}`,
 		`{"cmd":"media","action":"play_pause"}`,
 		`{"cmd":"text_live","op":"char","value":"Áb"}`,
-		`{"cmd":"launch","pkg":"com.golite.gnulatv"}`,
+		`{"cmd":"launch","pkg":"browser"}`,
 		`{"cmd":"mode","value":"arcade"}`,
 		`{"cmd":"retro","action":"SAVE_STATE"}`,
 	}
@@ -294,7 +294,7 @@ func TestMDNSBuilderAndKeymap(t *testing.T) {
 	if code, ok := AndroidKeyToLinux(19); !ok || code != 103 {
 		t.Fatalf("DPAD_UP mismatch: %d %v", code, ok)
 	}
-	if pkg := MapLaunchPackage("com.phlox.tvwebbrowser"); pkg != "browser" {
+	if pkg := MapLaunchPackage("netflix"); pkg != "netflix" {
 		t.Fatalf("pkg map mismatch: %s", pkg)
 	}
 

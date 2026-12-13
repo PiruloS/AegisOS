@@ -81,13 +81,13 @@ func md5Index() map[string]BiosEntry {
 }
 
 type planBios struct {
-	Src   string
-	Hint  string // folder name the file came from
-	As    string // catalog name when found by MD5 under another name
-	Key   string // destination, lower case: duplicates share it
-	Checked bool // the MD5 was really computed (false: file too big or hash budget used up)
-	Valid bool   // MD5 equals the catalog's
-	ByMD5 bool
+	Src     string
+	Hint    string // folder name the file came from
+	As      string // catalog name when found by MD5 under another name
+	Key     string // destination, lower case: duplicates share it
+	Checked bool   // the MD5 was really computed (false: file too big or hash budget used up)
+	Valid   bool   // MD5 equals the catalog's
+	ByMD5   bool
 }
 
 type planRom struct {
@@ -107,8 +107,8 @@ type usbPlan struct {
 	maxDepth int // 0 = scanMaxDepth
 	hash     bool
 	hashed   int64
-	byKey  map[string]int
-	byRom  map[string]bool
+	byKey    map[string]int
+	byRom    map[string]bool
 }
 
 func isBiosishDirName(low string) bool {

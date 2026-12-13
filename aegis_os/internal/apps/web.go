@@ -154,6 +154,33 @@ func (l *Launcher) RegisterRoutes(mux *http.ServeMux, onPreLaunch func(), getHDM
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "apps": Catalog(statePath), "added": capp.ID, "icon_path": capp.IconPath, "state": st})
 	})
 
+	// R2 P1-08: is the Widevine module already in the profile? (read only; Aegis never ships it)
+	mux.HandleFunc("/api/apps/widevine", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "widevine": CheckWidevine(l.ProfileDir)})
+	})
+
+	// R2 P1-10: shortcut to the user's own Jellyfin or Plex server.
+	mux.HandleFunc("/api/apps/media_server", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var req struct {
+			Kind    string `json:"kind"`
+			Address string `json:"address"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "invalid json"})
+			return
+		}
+		capp, err := AddMediaServerApp(req.Kind, req.Address, statePath)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "apps": Catalog(statePath), "added": capp.ID})
+	})
+
 	mux.HandleFunc("/api/apps/install_native", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		var req struct {
@@ -380,6 +407,12 @@ func (l *Launcher) RegisterRoutes(mux *http.ServeMux, onPreLaunch func(), getHDM
 	})
 	mux.HandleFunc("/api/apps/stop", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "method_not_allowed"})
+			return
+		}
 		stopped := l.Stop()
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "stopped": stopped})
 	})

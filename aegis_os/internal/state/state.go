@@ -4,6 +4,8 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -67,7 +69,7 @@ type State struct {
 	ShowAppTags  bool     `json:"show_app_tags"`
 	HiddenApps   []string `json:"hidden_apps,omitempty"`
 	UIScalePct   int      `json:"ui_scale_pct,omitempty"`
-	// UIOverscan is the safe margin in percent (0 to 10) the TV keeps free on every side, for screens that cut the edges.
+	// UIOverscan is the safe margin in percent (0 to 15) the TV keeps free on every side, for screens that cut the edges.
 	UIOverscan      int               `json:"ui_overscan,omitempty"`
 	Resolution      string            `json:"resolution,omitempty"`
 	ExtraArcadeDirs []string          `json:"extra_arcade_dirs,omitempty"`
@@ -184,19 +186,29 @@ func Load(path string) State {
 		path = StatePath()
 	}
 	info, statErr := os.Stat(path)
-	if statErr != nil {
-		return defaultState()
-	}
-	if st, ok := cacheGet(path, info); ok {
-		return st
+	if statErr == nil {
+		if st, ok := cacheGet(path, info); ok {
+			return st
+		}
 	}
 	raw, err := os.ReadFile(path)
+	fromBak := false
 	if err != nil {
-		return defaultState()
+		// R3 (B-3): state.json missing (cut between steps) but the last good copy is there: use it, not the defaults.
+		raw, err = os.ReadFile(path + ".bak")
+		if err != nil || !json.Valid(raw) {
+			return defaultState()
+		}
+		fromBak = true
 	}
 	st := defaultState()
 	if err := json.Unmarshal(raw, &st); err != nil {
-		return defaultState()
+		// Corrupt state.json: use the last good copy instead of dropping every setting.
+		st = defaultState()
+		bak, berr := os.ReadFile(path + ".bak")
+		if berr != nil || json.Unmarshal(bak, &st) != nil {
+			return defaultState()
+		}
 	}
 	st.UITheme = normalizeTheme(st.UITheme)
 	if st.UITheme == "custom" && st.CustomTheme == nil {
@@ -214,7 +226,9 @@ func Load(path string) State {
 		st.CursorSpeed = 3
 	}
 	st.OSKMode = normalizeOSKMode(st.OSKMode)
-	cachePut(path, info, st)
+	if !fromBak && statErr == nil {
+		cachePut(path, info, st)
+	}
 	return st
 }
 
@@ -288,8 +302,43 @@ func cloneState(s State) State {
 	return s
 }
 
+var (
+	saveMu sync.Mutex // one writer at a time: the temp file name is shared
+	rmwMu  sync.Mutex // a setter's Load + change + SaveAtomic must not interleave with another setter
+)
+
+var lastSaveErr atomic.Value // string; "" after a good save
+
+// recordSaveErr remembers (and logs) a failed save. The setters keep their signatures, so callers that
+// must tell the user ("could not save") read LastSaveError right after a setter.
+func recordSaveErr(path string, err error) {
+	if err == nil {
+		lastSaveErr.Store("")
+		return
+	}
+	lastSaveErr.Store(err.Error())
+	fmt.Fprintf(os.Stderr, "state: save %s failed: %v\n", path, err)
+}
+
+// LastSaveError returns the error of the most recent SaveAtomic, or nil if it worked.
+func LastSaveError() error {
+	if s, _ := lastSaveErr.Load().(string); s != "" {
+		return errors.New(s)
+	}
+	return nil
+}
+
+// syncDir flushes a folder so the rename survives a power cut. Errors are ignored: Windows cannot open a folder.
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+}
+
 // SaveAtomic writes State atomically to path using a temp file and rename.
-func SaveAtomic(st State, path string) error {
+func SaveAtomic(st State, path string) (err error) {
+	defer func() { recordSaveErr(path, err) }()
 	if path == "" {
 		path = StatePath()
 	}
@@ -301,6 +350,8 @@ func SaveAtomic(st State, path string) error {
 		return err
 	}
 	payload = append(payload, '\n')
+	saveMu.Lock()
+	defer saveMu.Unlock()
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
@@ -321,10 +372,20 @@ func SaveAtomic(st State, path string) error {
 		os.Remove(tmp)
 		return err
 	}
+	// Keep the last good file as path.bak (hard-link-free copy); Load falls back to it if state.json is corrupt.
+	if old, err := os.ReadFile(path); err == nil && json.Valid(old) {
+		// R3 (B-3): atomic .bak (tmp + rename), so a cut cannot leave a truncated safety copy.
+		if werr := os.WriteFile(path+".bak.tmp", old, 0o644); werr == nil {
+			if rerr := os.Rename(path+".bak.tmp", path+".bak"); rerr != nil {
+				os.Remove(path + ".bak.tmp")
+			}
+		}
+	}
 	if err := renameRetry(tmp, path); err != nil {
 		os.Remove(tmp)
 		return err
 	}
+	syncDir(filepath.Dir(path))
 	stateCache.mu.Lock()
 	stateCache.ok = false
 	stateCache.mu.Unlock()
@@ -333,6 +394,8 @@ func SaveAtomic(st State, path string) error {
 
 // BumpBootCounter increments Boots, marks Restored if Boots > 0, and saves atomically.
 func BumpBootCounter(path string) (State, error) {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	restored := st.Boots > 0
 	st.Boots++
@@ -346,6 +409,8 @@ func BumpBootCounter(path string) (State, error) {
 
 // ToggleFavorite adds or removes "system:file" from Favorites and persists state.
 func ToggleFavorite(path, system, file string) (bool, State) {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	key := strings.ToLower(strings.TrimSpace(system)) + ":" + strings.TrimSpace(file)
 	var next []string
@@ -367,6 +432,8 @@ func ToggleFavorite(path, system, file string) (bool, State) {
 
 // RecordRecentGame prepends a game to RecentGames (max 6) and persists state.
 func RecordRecentGame(path, system, file, title string) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	sys := strings.ToLower(strings.TrimSpace(system))
 	fn := strings.TrimSpace(file)
@@ -387,6 +454,8 @@ func RecordRecentGame(path, system, file, title string) State {
 
 // SetHDMI720p updates the SwitchHDMI720p preference and persists state.
 func SetHDMI720p(path string, enabled bool) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	st.SwitchHDMI720p = enabled
 	_ = SaveAtomic(st, path)
@@ -395,6 +464,8 @@ func SetHDMI720p(path string, enabled bool) State {
 
 // SetLimitRetroFPS controls whether RetroArch caps framerate to native ROM speed (~60 Hz).
 func SetLimitRetroFPS(path string, limitEnabled bool) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	st.UnlimitedRetroFPS = !limitEnabled
 	_ = SaveAtomic(st, path)
@@ -403,6 +474,8 @@ func SetLimitRetroFPS(path string, limitEnabled bool) State {
 
 // SetCursorPrefs updates virtual cursor visibility (auto|always|hidden) and gyro speed (1..5).
 func SetCursorPrefs(path, mode string, speed int) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "always", "hidden", "auto":
@@ -423,6 +496,8 @@ func SetCursorPrefs(path, mode string, speed int) State {
 
 // SetUIPrefs updates theme, home visibility toggles, UI scale percentage, and display resolution.
 func SetUIPrefs(path, theme string, showQR, showClock, showTags *bool, scalePct int, resolution string) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	if strings.TrimSpace(theme) != "" {
 		st.UITheme = normalizeTheme(theme)
@@ -454,6 +529,8 @@ func SetUIPrefs(path, theme string, showQR, showClock, showTags *bool, scalePct 
 
 // AddExtraArcadeDir registers an extra disk ROM root in ExtraArcadeDirs without duplicates.
 func AddExtraArcadeDir(path, dir string) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	clean := filepath.Clean(strings.TrimSpace(dir))
 	if clean == "" || clean == "." {
@@ -471,6 +548,8 @@ func AddExtraArcadeDir(path, dir string) State {
 
 // ToggleHiddenApp hides or shows an app ID from the home dock while keeping it in customization.
 func ToggleHiddenApp(path, appID string) (bool, State) {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	id := strings.ToLower(strings.TrimSpace(appID))
 	if id == "" {
@@ -495,6 +574,8 @@ func ToggleHiddenApp(path, appID string) (bool, State) {
 
 // SetWallpaperPreset updates Streaming or Arcade wallpaper to default, solid OLED black, gradient, or custom path.
 func SetWallpaperPreset(path, target, preset string) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	val := strings.TrimSpace(preset)
 	if val == "default" {
@@ -515,6 +596,8 @@ func SetWallpaperPreset(path, target, preset string) State {
 
 // SaveAppOrder persists customized app ordering on the Streaming dock & All Apps view.
 func SaveAppOrder(path string, order []string) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	st.AppOrder = order
 	_ = SaveAtomic(st, path)
@@ -523,6 +606,8 @@ func SaveAppOrder(path string, order []string) State {
 
 // AddCustomApp appends or replaces a user-defined web app shortcut in State.
 func AddCustomApp(path string, app CustomWebApp) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	var next []CustomWebApp
 	for _, c := range st.CustomApps {
@@ -539,6 +624,8 @@ func AddCustomApp(path string, app CustomWebApp) State {
 
 // RemoveCustomApp removes a user-defined web app shortcut and cleans AppOrder.
 func RemoveCustomApp(path, id string) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	var next []CustomWebApp
 	for _, c := range st.CustomApps {
@@ -560,6 +647,8 @@ func RemoveCustomApp(path, id string) State {
 
 // SetWallpapers updates custom background image paths for Streaming and/or Arcade.
 func SetWallpapers(path, bgStreaming, bgArcade string, clearStream, clearArcade bool) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	if clearStream {
 		st.BgStreaming = ""
@@ -577,6 +666,8 @@ func SetWallpapers(path, bgStreaming, bgArcade string, clearStream, clearArcade 
 
 // SetSetupDone updates first-boot wizard completion flag and persists state.
 func SetSetupDone(path string, done bool) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	st.SetupDone = done
 	_ = SaveAtomic(st, path)
@@ -585,6 +676,8 @@ func SetSetupDone(path string, done bool) State {
 
 // SetOSKMode updates on-screen keyboard preference ("auto", "always", "off") and persists state.
 func SetOSKMode(path, mode string) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	st.OSKMode = normalizeOSKMode(mode)
 	_ = SaveAtomic(st, path)
@@ -593,6 +686,8 @@ func SetOSKMode(path, mode string) State {
 
 // SetRequirePIN turns the PIN requirement of the web pages and the remote on or off (off by default).
 func SetRequirePIN(path string, on bool) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	st.RequirePIN = on
 	_ = SaveAtomic(st, path)
@@ -614,6 +709,8 @@ func CoreOverrideFor(st State, system, file string) string {
 
 // SetCoreOverride persists or clears ("auto" / "") a manual libretro core override for a ROM.
 func SetCoreOverride(path, system, file, core string) State {
+	rmwMu.Lock()
+	defer rmwMu.Unlock()
 	st := Load(path)
 	k := CoreOverrideKey(system, file)
 	if strings.TrimSpace(system) == "" || strings.TrimSpace(file) == "" {

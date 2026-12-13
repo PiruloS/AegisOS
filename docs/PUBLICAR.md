@@ -1,5 +1,7 @@
 # Publicar AegisOS en GitHub
 
+> **Beta / acceso anticipado:** AegisOS está en desarrollo. Ninguna versión se declara completa.
+
 ## Veredicto: ESPERAR (antes de hacer publico el repo)
 
 Revise todo el historial (`git log --all`: main 5521086, rama y tag oleada1-2026-12-11 con 7fa3411, tag base-2026-12-10; 7 commits).
@@ -68,3 +70,14 @@ En Linux o Mac, ademas: `chmod +x .githooks/pre-commit .githooks/pre-push`. Hace
 ## Licencia
 
 La raiz tiene `LICENSE` con GPL-3.0 (texto oficial de gnu.org, titular PiruloS), elegida por el dueno por compatibilidad con RetroArch y las partes GPL. Avisos de terceros: `THIRD_PARTY.md`.
+
+## Plantilla de notas del Release
+
+Titulo: `AegisOS X.Y.Z (Beta)`. No marcar el Release como pre-release: la TV busca `/releases/latest` y GitHub no devuelve los pre-release. No poner "beta" en la cadena de version: el actualizador compara numeros.
+
+```
+Beta, acceso anticipado: AegisOS está en desarrollo. Puede fallar y cambiar de una versión a otra. Probado en máquina virtual y en pocos equipos reales.
+
+- (cambios en espanol simple)
+- Sin probar: (lo que no se probo)
+```

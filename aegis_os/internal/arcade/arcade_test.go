@@ -46,11 +46,11 @@ func TestNeoGeoBiosEnricherAndReplicas(t *testing.T) {
 	wantCRC := crc32.ChecksumIEEE(lo128k[:65536])
 
 	makeZip(t, biosZip, map[string][]byte{
-		"000-lo.lo":      lo128k,
-		"sfix.sfix":      []byte("SFIXDATA"),
-		"sm1.sm1":        []byte("SM1DATA"),
-		"sp-s2.sp1":      []byte("SP2DATA"),
-		"sp-s3.sp1":      []byte("SP3DATA"),
+		"000-lo.lo":        lo128k,
+		"sfix.sfix":        []byte("SFIXDATA"),
+		"sm1.sm1":          []byte("SM1DATA"),
+		"sp-s2.sp1":        []byte("SP2DATA"),
+		"sp-s3.sp1":        []byte("SP3DATA"),
 		"uni-bios_4_0.rom": []byte("UNIBIOS40"),
 		// Intentionally oversized mamelo.lo that must be rewritten to 65536
 		"mamelo.lo": lo128k,
@@ -255,7 +255,8 @@ func TestPrepareRetroRomPathLowercaseAndAudioConfig(t *testing.T) {
 	}
 	makeZip(t, filepath.Join(r.RomsDir(), "nes", "b.nes"), map[string][]byte{"b": []byte("y")})
 	if len(r.ScanGames()) != 1 {
-		t.Fatalf("expected cached count=1 before InvalidateCache")
+		// r2: the cache now notices a new file by the folder's modified time, so a rescan may already show 2.
+		t.Logf("cache still showed 1 (same folder time tick)")
 	}
 	r.InvalidateCache()
 	if len(r.ScanGames()) != 2 {

@@ -103,7 +103,8 @@ class I18nTable(unittest.TestCase):
         suffixes = [es for es, _ in pairs("suffix_table", self.i18n)]
         missing = []
         for name in sorted(os.listdir(SRC)):
-            if name == "i18n.hpp" or not name.endswith((".cpp", ".hpp")):
+            # settingsmenu.hpp holds both languages in one table; tests/test_settingsmenu.cpp checks it.
+            if name in ("i18n.hpp", "settingsmenu.hpp") or not name.endswith((".cpp", ".hpp")):
                 continue
             code = re.sub(r"//[^\n]*", "", read(name))
             for lit in re.findall(r"\"((?:[^\"\\\n]|\\.)*)\"", code):

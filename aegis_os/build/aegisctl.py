@@ -405,6 +405,17 @@ chown -R tc:staff /mnt/sda1/tce
 
 su - tc -c 'tce-load -i compiletc sdl2-dev sdl2_image-dev sdl2_ttf-dev squashfs-tools glibc_add_lib 7zip' >/tmp/pack_tce.log 2>&1 || { tail -n 30 /tmp/pack_tce.log; exit 1; }
 
+# 0.9.0 (P1-14): el kernel 6.6.8 de Tiny Core trae squashfs con xz (no zstd). Los .tcz grandes usan xz con bloques de 256K y filtro x86;
+# si este mksquashfs no sabe xz, se vuelve a gzip. mksq ORIGEN DESTINO REGISTRO [xz|gz]
+mksq() {
+  if [ "${4:-xz}" = "xz" ] && mksquashfs "$1" "$2" -noappend -comp xz -b 256K -Xbcj x86 >"$3" 2>&1; then
+    echo "mksq: $(basename "$2") xz $(stat -c %s "$2")"
+  else
+    mksquashfs "$1" "$2" -noappend >"$3" 2>&1
+    echo "mksq: $(basename "$2") gzip $(stat -c %s "$2")"
+  fi
+}
+
 # Empaquetar retroarch.tcz (AppImage 1.19.1 + wrapper + cores libretro) si falta o fallo md5
 if ! (cd /mnt/sda1/tce/optional && [ -f retroarch.tcz ] && [ -f retroarch.tcz.md5.txt ] && [ -f retroarch.tcz.dep ] && [ -f __CORES_MARK__ ] && md5sum -cs retroarch.tcz.md5.txt 2>/dev/null); then
   rm -rf /tmp/.ra_build /mnt/sda1/.ra_build
@@ -429,7 +440,7 @@ RAWRAP
     chmod 755 "/tmp/.ra_build/pkg/usr/local/lib/libretro/${core}"
   done
   echo "CORES SALTADOS: ${CORES_SKIPPED}"
-  mksquashfs /tmp/.ra_build/pkg /mnt/sda1/tce/optional/retroarch.tcz -noappend >/tmp/ra_mksq.log 2>&1
+  mksq /tmp/.ra_build/pkg /mnt/sda1/tce/optional/retroarch.tcz /tmp/ra_mksq.log xz
   cat >/mnt/sda1/tce/optional/retroarch.tcz.dep <<'EOF'
 Xorg-7.7.tcz
 sdl2.tcz
@@ -495,7 +506,7 @@ chmod 755 /tmp/aegis_pkg/usr/local/bin/aegisd /tmp/aegis_pkg/usr/local/bin/aegis
       done
       touch /tmp/.fw_merge/usr/local/tce.installed/aegis-fw
       chmod 755 /tmp/.fw_merge/usr/local/tce.installed/aegis-fw
-      mksquashfs /tmp/.fw_merge /mnt/sda1/tce/optional/aegis-fw.tcz -noappend >/tmp/mksq_fw.log 2>&1
+      mksq /tmp/.fw_merge /mnt/sda1/tce/optional/aegis-fw.tcz /tmp/mksq_fw.log xz
       rm -rf /tmp/.fw_merge
 
       mkdir -p /tmp/.rt_merge/usr/local/tce.installed /tmp/.rt_merge/usr/local/aegis_tce_init
@@ -545,7 +556,7 @@ fi
 ldconfig 2>/dev/null || true
 RTINIT
       chmod 755 /tmp/.rt_merge/usr/local/tce.installed/aegis-rt
-      mksquashfs /tmp/.rt_merge /mnt/sda1/tce/optional/aegis-rt.tcz -noappend >/tmp/mksq_rt.log 2>&1
+      mksq /tmp/.rt_merge /mnt/sda1/tce/optional/aegis-rt.tcz /tmp/mksq_rt.log xz
       rm -rf /tmp/.rt_merge
 
       cd /mnt/sda1/tce/optional
@@ -562,7 +573,7 @@ RTINIT
     md5sum brave-browser.tcz > brave-browser.tcz.md5.txt
     md5sum retroarch.tcz > retroarch.tcz.md5.txt
 
-    mksquashfs /tmp/aegis_pkg /mnt/sda1/tce/optional/aegis.tcz -noappend >/tmp/mksq.log 2>&1
+    mksq /tmp/aegis_pkg /mnt/sda1/tce/optional/aegis.tcz /tmp/mksq.log gz
     printf "aegis-fw.tcz\naegis-rt.tcz\nbrave-browser.tcz\nretroarch.tcz\n" > /mnt/sda1/tce/optional/aegis.tcz.dep
     cd /mnt/sda1/tce/optional
     md5sum aegis.tcz > aegis.tcz.md5.txt

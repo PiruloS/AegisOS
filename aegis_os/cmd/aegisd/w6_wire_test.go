@@ -8,7 +8,7 @@ import (
 	"aegis/internal/apps"
 )
 
-// W6: apps_add_streaming installs the seven templates once; status carries apps (list) and no launch error yet.
+// W6: apps_add_streaming installs the 14 templates (7 in W6, 7 more in R2) once; status carries apps (list) and no launch error yet.
 func TestAppsAddStreamingCmd(t *testing.T) {
 	dir := t.TempDir()
 	sp := filepath.Join(dir, "state.json")
@@ -25,7 +25,7 @@ func TestAppsAddStreamingCmd(t *testing.T) {
 	if m["ok"] != true {
 		t.Fatalf("not ok: %v", m)
 	}
-	if got, _ := m["added"].([]any); len(got) != 7 {
+	if got, _ := m["added"].([]any); len(got) != 14 {
 		t.Fatalf("added=%v", m["added"])
 	}
 	m = run(`{"cmd":"apps_add_streaming"}`)
@@ -38,7 +38,7 @@ func TestAppsAddStreamingCmd(t *testing.T) {
 			n++
 		}
 	}
-	if n != 7 {
+	if n != 14 {
 		t.Fatalf("catalog has %d stream apps", n)
 	}
 	s := run(`{"cmd":"status"}`)

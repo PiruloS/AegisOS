@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"aegis/internal/state"
 )
@@ -30,14 +32,47 @@ type Repository struct {
 	mu          sync.RWMutex
 	cachedGames []GameEntry
 	cacheValid  bool
+	cacheKey    string // roots + folder stamps the cache was built for
+	cacheGen    uint64 // bumped by InvalidateCache so a scan that raced with it is not stored
+	scanMu      sync.Mutex
 }
+
+// scanHook is called once per real (disk) scan. Tests use it to count scans.
+var scanHook func()
 
 // InvalidateCache clears the cached ScanGames snapshot so the next scan reflects disk changes.
 func (r *Repository) InvalidateCache() {
 	r.mu.Lock()
 	r.cachedGames = nil
 	r.cacheValid = false
+	r.cacheGen++
 	r.mu.Unlock()
+}
+
+// scanStamp is a cheap fingerprint of everything a scan reads at folder level: the ROM folders of every
+// root and the cover/backdrop folders. It costs about 3 stats per system, never one per ROM.
+// shortcut: a file replaced in place (same name, same folder) is not seen until InvalidateCache; fine for ROMs.
+func (r *Repository) scanStamp(roots []string) string {
+	var b strings.Builder
+	st := func(p string) {
+		if info, err := os.Stat(p); err == nil {
+			b.WriteString(strconv.FormatInt(info.ModTime().UnixNano(), 36))
+		}
+		b.WriteByte(';')
+	}
+	for _, root := range roots {
+		b.WriteString(root)
+		b.WriteByte('|')
+		for _, spec := range SystemsOrder {
+			st(filepath.Join(root, spec.Key))
+		}
+	}
+	for _, spec := range SystemsOrder {
+		st(filepath.Join(r.CoversDir(), spec.Key))
+		st(filepath.Join(r.BackdropsDir(), spec.Key))
+		st(filepath.Join(r.MetaDir(), spec.Key+".json"))
+	}
+	return b.String()
 }
 
 // NewRepository creates a Repository backed by baseDir (default AEGIS_ARCADE_DIR, tcedir/arcade, or /mnt/sda1/arcade).
@@ -139,6 +174,36 @@ func loadSystemMeta(metaFile string) map[string]metaEntry {
 	return out
 }
 
+// imageSet is one folder read once: lower-case file name -> real path. It replaces 3 stats per ROM and kind.
+type imageSet struct {
+	dir   string
+	names map[string]string
+}
+
+func listImages(dir string) imageSet {
+	s := imageSet{dir: dir, names: map[string]string{}}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return s
+	}
+	for _, e := range ents {
+		if !e.IsDir() {
+			s.names[e.Name()] = filepath.Join(dir, e.Name())
+		}
+	}
+	return s
+}
+
+// find keeps the old order (.png, .jpg, .jpeg) and the old case-sensitive match.
+func (s imageSet) find(stem string) string {
+	for _, ext := range []string{".png", ".jpg", ".jpeg"} {
+		if p, ok := s.names[stem+ext]; ok {
+			return p
+		}
+	}
+	return ""
+}
+
 func findImage(baseDir, sysKey, romName string) string {
 	stem := stemOf(romName)
 	for _, ext := range []string{".png", ".jpg", ".jpeg"} {
@@ -151,22 +216,54 @@ func findImage(baseDir, sysKey, romName string) string {
 }
 
 // ScanGames lists all ROM entries across primary BaseDir and any extra rom roots.
+// The result is cached for the exact set of roots. An idle call only stats the system folders (see scanStamp),
+// and concurrent callers share one disk scan.
 func (r *Repository) ScanGames(extraRomsRoots ...string) []GameEntry {
 	useExtra := extraRomsRoots
 	if len(useExtra) == 0 && r.ExtraRoots != nil {
 		useExtra = r.ExtraRoots()
 	}
-	if len(useExtra) == 0 {
+	roots := append([]string{r.RomsDir()}, useExtra...)
+	cached := func(key string) []GameEntry {
 		r.mu.RLock()
-		if r.cacheValid {
+		defer r.mu.RUnlock()
+		if r.cacheValid && r.cacheKey == key {
 			cp := make([]GameEntry, len(r.cachedGames))
 			copy(cp, r.cachedGames)
-			r.mu.RUnlock()
 			return cp
 		}
-		r.mu.RUnlock()
+		return nil
 	}
-	roots := append([]string{r.RomsDir()}, useExtra...)
+	key := r.scanStamp(roots)
+	if g := cached(key); g != nil {
+		return g
+	}
+	r.scanMu.Lock()
+	defer r.scanMu.Unlock()
+	key = r.scanStamp(roots)
+	if g := cached(key); g != nil { // another caller finished the scan while we waited
+		return g
+	}
+	r.mu.RLock()
+	gen := r.cacheGen
+	r.mu.RUnlock()
+	if scanHook != nil {
+		scanHook()
+	}
+	games := r.scanDisk(roots)
+	r.mu.Lock()
+	if r.cacheGen == gen {
+		cp := make([]GameEntry, len(games))
+		copy(cp, games)
+		r.cachedGames = cp
+		r.cacheValid = true
+		r.cacheKey = key
+	}
+	r.mu.Unlock()
+	return games
+}
+
+func (r *Repository) scanDisk(roots []string) []GameEntry {
 	seen := make(map[string]bool)
 	var games []GameEntry
 
@@ -188,6 +285,8 @@ func (r *Repository) ScanGames(extraRomsRoots ...string) []GameEntry {
 			m3uSkip := collectM3UDiscs(sysDir, entries)
 			sysMeta := metaCache[spec.Key]
 			gamelist := loadGamelistPlayers(sysDir)
+			coverSet := listImages(filepath.Join(r.CoversDir(), spec.Key))
+			backSet := listImages(filepath.Join(r.BackdropsDir(), spec.Key))
 			for _, ent := range entries {
 				if ent.IsDir() {
 					continue
@@ -200,9 +299,15 @@ func (r *Repository) ScanGames(extraRomsRoots ...string) []GameEntry {
 					continue
 				}
 				full := filepath.Join(sysDir, ent.Name())
-				canon, err := filepath.EvalSymlinks(full)
-				if err != nil {
-					canon, _ = filepath.Abs(full)
+				// Only a symlink needs resolving; a plain file is already its own canonical path.
+				canon := full
+				if ent.Type()&os.ModeSymlink != 0 {
+					if c, err := filepath.EvalSymlinks(full); err == nil {
+						canon = c
+					}
+				}
+				if abs, err := filepath.Abs(canon); err == nil {
+					canon = abs
 				}
 				if seen[canon] {
 					continue
@@ -220,8 +325,8 @@ func (r *Repository) ScanGames(extraRomsRoots ...string) []GameEntry {
 					metaPlayers = m.Players
 				}
 				players, playersKnown := resolvePlayers(metaPlayers, gamelist, ent.Name())
-				cover := findImage(r.CoversDir(), spec.Key, ent.Name())
-				backdrop := findImage(r.BackdropsDir(), spec.Key, ent.Name())
+				cover := coverSet.find(stem)
+				backdrop := backSet.find(stem)
 				ovr := ""
 				if r.CoreOverrideFn != nil {
 					ovr = r.CoreOverrideFn(spec.Key, ent.Name())
@@ -246,14 +351,6 @@ func (r *Repository) ScanGames(extraRomsRoots ...string) []GameEntry {
 	sort.Slice(games, func(i, j int) bool {
 		return strings.ToLower(games[i].Title) < strings.ToLower(games[j].Title)
 	})
-	if len(useExtra) == 0 {
-		r.mu.Lock()
-		cp := make([]GameEntry, len(games))
-		copy(cp, games)
-		r.cachedGames = cp
-		r.cacheValid = true
-		r.mu.Unlock()
-	}
 	return games
 }
 
@@ -294,6 +391,9 @@ func (r *Repository) SaveUpload(target, sysKey, rawFilename string, src io.Reade
 		return "", 0, err
 	}
 	n, err := io.Copy(f, src)
+	if err == nil {
+		err = f.Sync() // flush before the rename: a power cut must not leave a ROM of the right name and wrong content
+	}
 	closeErr := f.Close()
 	if err != nil {
 		_ = os.Remove(tmp)
@@ -316,6 +416,39 @@ func (r *Repository) SaveUpload(target, sysKey, rawFilename string, src io.Reade
 	}
 	r.InvalidateCache()
 	return safe, n, nil
+}
+
+// CleanOrphanParts removes *.part files left by an upload or import that was cut (power loss, crash).
+// It looks one level into roms/<system> and bios/, only at files older than minAge, and returns how many it removed.
+func (r *Repository) CleanOrphanParts(minAge time.Duration) int {
+	dirs := []string{r.BiosDir()}
+	roots := []string{r.RomsDir()}
+	if r.ExtraRoots != nil {
+		roots = append(roots, r.ExtraRoots()...)
+	}
+	for _, root := range roots {
+		for _, spec := range SystemsOrder {
+			dirs = append(dirs, filepath.Join(root, spec.Key))
+		}
+	}
+	n := 0
+	for _, d := range dirs {
+		ents, err := os.ReadDir(d)
+		if err != nil {
+			continue
+		}
+		for _, e := range ents {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".part") {
+				continue
+			}
+			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) >= minAge {
+				if os.Remove(filepath.Join(d, e.Name())) == nil {
+					n++
+				}
+			}
+		}
+	}
+	return n
 }
 
 // DeleteRom deletes a ROM file from primary roms/<sysKey>/<fileName> or extra arcade roots.

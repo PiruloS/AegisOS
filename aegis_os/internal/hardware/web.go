@@ -18,6 +18,9 @@ func (m *Service) RegisterRoutes(mux *http.ServeMux, statePath string) {
 	})
 
 	mux.HandleFunc("/api/hw/autodetect", func(w http.ResponseWriter, r *http.Request) {
+		if !postOnly(w, r) {
+			return
+		}
 		rep := m.AutoDetectAndInstall()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "report": rep, "hardware": m.Snapshot(statePath)})
 	})
@@ -49,6 +52,9 @@ func (m *Service) RegisterRoutes(mux *http.ServeMux, statePath string) {
 	})
 
 	mux.HandleFunc("/api/hw/wifi/disconnect", func(w http.ResponseWriter, r *http.Request) {
+		if !postOnly(w, r) {
+			return
+		}
 		ws, err := m.DisconnectWiFi()
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "wifi": ws})
@@ -153,6 +159,9 @@ func (m *Service) RegisterRoutes(mux *http.ServeMux, statePath string) {
 	})
 
 	mux.HandleFunc("/api/hw/display/confirm", func(w http.ResponseWriter, r *http.Request) {
+		if !postOnly(w, r) {
+			return
+		}
 		st, err := m.ConfirmDisplay()
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "display": st})
@@ -162,6 +171,9 @@ func (m *Service) RegisterRoutes(mux *http.ServeMux, statePath string) {
 	})
 
 	mux.HandleFunc("/api/hw/display/revert", func(w http.ResponseWriter, r *http.Request) {
+		if !postOnly(w, r) {
+			return
+		}
 		if err := m.RevertDisplay(); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "display": m.DisplayInfo()})
 			return
@@ -284,3 +296,13 @@ async function setVol(v){await api('/api/hw/audio/volume',{percent:parseInt(v,10
 async function autodetect(){document.getElementById('ad_msg').textContent='Escaneando PCI/USB...';let r=await api('/api/hw/autodetect',{});document.getElementById('ad_msg').textContent=(r.report||{}).summary||'Listo';load();}
 load();loadDisp();
 </script></body></html>`
+
+// postOnly answers 405 to anything but POST and reports whether the handler may go on (R3 B-2: a GET must not change anything).
+func postOnly(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodPost {
+		return true
+	}
+	w.Header().Set("Allow", "POST")
+	writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method_not_allowed"})
+	return false
+}

@@ -56,7 +56,7 @@ func TestUDPMoveNeedsPINAndMenuAndRate(t *testing.T) {
 	}
 }
 
-func TestDiscoveryHidesPINOnlyWhenRequired(t *testing.T) {
+func TestDiscoveryNeverSendsPIN(t *testing.T) {
 	var on atomic.Bool
 	srv, err := NewServer(Config{
 		StateDir:      t.TempDir(),
@@ -90,8 +90,8 @@ func TestDiscoveryHidesPINOnlyWhenRequired(t *testing.T) {
 		}
 		return string(buf[:n])
 	}
-	if got := ask(); !strings.Contains(got, `"pin":"`+srv.GetPIN()+`"`) {
-		t.Fatalf("PIN off: discovery keeps the PIN: %s", got)
+	if got := ask(); strings.Contains(got, `"pin"`) {
+		t.Fatalf("PIN off: discovery must not send the PIN either (S-1): %s", got)
 	}
 	on.Store(true)
 	if got := ask(); strings.Contains(got, `"pin"`) {

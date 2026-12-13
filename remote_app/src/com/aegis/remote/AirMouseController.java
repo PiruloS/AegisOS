@@ -73,6 +73,8 @@ public final class AirMouseController implements SensorEventListener {
         if (sensorManager != null) {
             sensorManager.unregisterListener(this);
         }
+        // La TV esconde el cursor virtual; no vuelve solo al reconectar (solo con un movimiento real).
+        client.sendMouseHide();
     }
 
     @Override

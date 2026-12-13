@@ -59,12 +59,11 @@ func retroPadBinds() string {
 		}
 	}
 	// The same shortcuts on every pad, hold Select and press:
-	//   Start = leave the game, R = save, L = load, top button = RetroArch menu.
+	//   see hotkeyDefs (Start leave, R save, L load, Y menu, left/right slot, X fast forward, A pause, R3 reset).
 	fmt.Fprintf(&b, "input_enable_hotkey_btn = \"%d\"\n", uinput.SDLButtonBack)
-	fmt.Fprintf(&b, "input_exit_emulator_btn = \"%d\"\n", uinput.SDLButtonStart)
-	fmt.Fprintf(&b, "input_save_state_btn = \"%d\"\n", uinput.SDLButtonRightShoulder)
-	fmt.Fprintf(&b, "input_load_state_btn = \"%d\"\n", uinput.SDLButtonLeftShoulder)
-	fmt.Fprintf(&b, "input_menu_toggle_btn = \"%d\"\n", uinput.SDLButtonY)
+	for _, h := range hotkeyDefs {
+		fmt.Fprintf(&b, "%s_btn = \"%d\"\n", h.CfgKey, h.sdl)
+	}
 	// 7 = hold Start (RetroArch fixes the hold at 2 s): leave a game with one button and no Select. Select+Start still works.
 	b.WriteString("input_quit_gamepad_combo = \"7\"\n")
 	// Select+Start is already two buttons held on purpose. Measured in the VM: with "press twice" on, the second
@@ -72,6 +71,35 @@ func retroPadBinds() string {
 	b.WriteString("quit_press_twice = \"false\"\n")
 	return b.String()
 }
+
+// Hotkey is one Select+button shortcut, as the TV shows it (P2-07).
+type Hotkey struct {
+	Action string `json:"action"` // stable id
+	Button string `json:"button"` // what to press together with Select, by Xbox position
+	ES     string `json:"es"`     // text for the TV
+	EN     string `json:"en"`
+	CfgKey string `json:"cfg_key"` // retroarch.cfg key without the "_btn" suffix
+	sdl    int
+}
+
+// hotkeyDefs is the single list: retroPadBinds writes it and HotkeyList shows it, so they cannot drift apart.
+// Key names checked against RetroArch's own retroarch.cfg sample (input_state_slot_increase/decrease,
+// input_toggle_fast_forward, input_pause_toggle, input_reset, input_save_state, input_load_state, input_exit_emulator).
+// Reset sits on R3 (a stick click) so it is hard to hit by accident.
+var hotkeyDefs = []Hotkey{
+	{"exit", "Start", "Salir del juego", "Leave the game", "input_exit_emulator", uinput.SDLButtonStart},
+	{"save", "R", "Guardar estado", "Save state", "input_save_state", uinput.SDLButtonRightShoulder},
+	{"load", "L", "Cargar estado", "Load state", "input_load_state", uinput.SDLButtonLeftShoulder},
+	{"menu", "Y", "Menu de RetroArch", "RetroArch menu", "input_menu_toggle", uinput.SDLButtonY},
+	{"slot_next", "Derecha", "Ranura de estado +", "State slot +", "input_state_slot_increase", uinput.SDLButtonDpadRight},
+	{"slot_prev", "Izquierda", "Ranura de estado -", "State slot -", "input_state_slot_decrease", uinput.SDLButtonDpadLeft},
+	{"fast_forward", "X", "Avance rapido (activar/desactivar)", "Fast forward (on/off)", "input_toggle_fast_forward", uinput.SDLButtonX},
+	{"pause", "A", "Pausa", "Pause", "input_pause_toggle", uinput.SDLButtonA},
+	{"reset", "R3 (clic del stick derecho)", "Reiniciar el juego", "Reset the game", "input_reset", uinput.SDLButtonRightStick},
+}
+
+// HotkeyList returns the shortcuts with their texts. Hold Select and press the button.
+func HotkeyList() []Hotkey { return append([]Hotkey(nil), hotkeyDefs...) }
 
 // PadInfo is one pad as SDL numbers it (the same order RetroArch's sdl2 driver uses).
 type PadInfo struct {

@@ -41,6 +41,9 @@ public final class RemoteClient {
         /** La TV usa un protocolo mas nuevo que esta app: apkUrl es el enlace para bajar la version nueva. */
         default void onUpdateRequired(String apkUrl) {
         }
+        /** Llego la lista real de apps de la TV (respuesta a sendApps): cada item es {id, nombre}. */
+        default void onApps(java.util.List<String[]> apps) {
+        }
     }
 
     private static final int MAX_RECONNECT = ReconnectPolicy.MAX_ATTEMPTS;
@@ -310,6 +313,9 @@ public final class RemoteClient {
                                     activeConsole = sys;
                                     postConsoleChanged(sys);
                                 }
+                                if ("apps".equals(ev.optString("event"))) {
+                                    postApps(parseApps(ev.optJSONArray("apps")));
+                                }
                                 // El status de la TV (o un evento "status") trae protocol_version y apk_url dentro de "remote".
                                 JSONObject rem = ev.optJSONObject("remote");
                                 if (rem == null && "status".equals(ev.optString("event"))) rem = ev;
@@ -478,6 +484,15 @@ public final class RemoteClient {
         }
     }
 
+    /**
+     * Se apago el giroscopio: tira los movimientos que aun no salieron y avisa a la TV para que esconda el cursor.
+     * Una TV con aplicacion vieja no conoce el comando y lo ignora.
+     */
+    public void sendMouseHide() {
+        mouse.reset();
+        sendJson(b -> b.put("cmd", "mouse_hide"));
+    }
+
     public void sendMouseClick(final int btn) {
         sendJson(b -> b.put("cmd", "mouse_btn").put("btn", btn).put("click", true));
     }
@@ -557,6 +572,11 @@ public final class RemoteClient {
 
     public void sendLaunch(final String pkg) {
         sendJson(b -> b.put("cmd", "launch").put("pkg", pkg));
+    }
+
+    /** Pide la lista de apps de la TV. La respuesta llega a Callback.onApps. Una TV vieja no responde: la lista queda vacia. */
+    public void sendApps() {
+        sendJson(b -> b.put("cmd", "apps"));
     }
 
     public void sendMode(final String mode) {
@@ -771,6 +791,25 @@ public final class RemoteClient {
     private void postUpdateRequired(final String url) {
         uiHandler.post(() -> {
             if (listener != null) listener.onUpdateRequired(url);
+        });
+    }
+
+    private static java.util.List<String[]> parseApps(org.json.JSONArray arr) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length() && out.size() < 60; i++) {
+            org.json.JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("id", "");
+            String name = Protocol.cleanAppName(o.optString("name", ""));
+            if (Protocol.validAppId(id) && !name.isEmpty()) out.add(new String[]{id, name});
+        }
+        return out;
+    }
+
+    private void postApps(final java.util.List<String[]> apps) {
+        uiHandler.post(() -> {
+            if (listener != null) listener.onApps(apps);
         });
     }
 

@@ -494,67 +494,28 @@
                         android:orientation="horizontal">
 
                         <Button
-                            android:id="@+id/btn_quick_goplus"
+                            android:id="@+id/btn_quick_games"
                             android:layout_width="wrap_content"
                             android:layout_height="48dp"
                             android:layout_marginRight="8dp"
                             android:background="@drawable/bg_quick_chip"
                             android:paddingLeft="12dp"
                             android:paddingRight="12dp"
-                            android:text="GoPlusTV+"
-                            android:textAllCaps="false"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp" />
-
-                        <Button
-                            android:id="@+id/btn_quick_tvbro"
-                            android:layout_width="wrap_content"
-                            android:layout_height="48dp"
-                            android:layout_marginRight="8dp"
-                            android:background="@drawable/bg_quick_chip"
-                            android:paddingLeft="12dp"
-                            android:paddingRight="12dp"
-                            android:text="TV Bro"
-                            android:textAllCaps="false"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp" />
-
-                        <Button
-                            android:id="@+id/btn_quick_kodi"
-                            android:layout_width="wrap_content"
-                            android:layout_height="48dp"
-                            android:layout_marginRight="8dp"
-                            android:background="@drawable/bg_quick_chip"
-                            android:paddingLeft="12dp"
-                            android:paddingRight="12dp"
-                            android:text="Kodi"
-                            android:textAllCaps="false"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp" />
-
-                        <Button
-                            android:id="@+id/btn_quick_smarttube"
-                            android:layout_width="wrap_content"
-                            android:layout_height="48dp"
-                            android:layout_marginRight="8dp"
-                            android:background="@drawable/bg_quick_chip"
-                            android:paddingLeft="12dp"
-                            android:paddingRight="12dp"
-                            android:text="SmartTube"
-                            android:textAllCaps="false"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp" />
-
-                        <Button
-                            android:id="@+id/btn_quick_retroarch"
-                            android:layout_width="wrap_content"
-                            android:layout_height="48dp"
-                            android:background="@drawable/bg_quick_chip"
-                            android:paddingLeft="12dp"
-                            android:paddingRight="12dp"
-                            android:text="RetroArch"
+                            android:text="@string/quick_games"
                             android:textAllCaps="false"
                             android:textColor="@color/accent_arcade"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btn_quick_browser"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:background="@drawable/bg_quick_chip"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="@string/quick_browser"
+                            android:textAllCaps="false"
+                            android:textColor="@color/text_primary"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </HorizontalScrollView>
@@ -603,19 +564,8 @@
                         </LinearLayout>
 
                         <Button
-                            android:id="@+id/btn_mouse_left"
-                            android:layout_width="56dp"
-                            android:layout_height="match_parent"
-                            android:layout_marginLeft="6dp"
-                            android:background="@drawable/bg_remote_btn"
-                            android:text="@string/mouse_click"
-                            android:textAllCaps="false"
-                            android:textColor="@color/text_primary"
-                            android:textSize="11sp" />
-
-                        <Button
                             android:id="@+id/btn_mouse_right"
-                            android:layout_width="56dp"
+                            android:layout_width="84dp"
                             android:layout_height="match_parent"
                             android:layout_marginLeft="6dp"
                             android:background="@drawable/bg_remote_btn"

@@ -30,14 +30,14 @@ type Service struct {
 	Runner   Runner
 	StateDir string
 
-	mu            sync.Mutex
-	cachedCPU     string
-	cachedGPU     string
-	cachedDRM     bool
-	cachedVAAPI   string
-	staticDone    bool
-	cachedSnap    *Snapshot
-	cachedSnapAt  time.Time
+	mu           sync.Mutex
+	cachedCPU    string
+	cachedGPU    string
+	cachedDRM    bool
+	cachedVAAPI  string
+	staticDone   bool
+	cachedSnap   *Snapshot
+	cachedSnapAt time.Time
 
 	// bt is the last Bluetooth step (see bluetooth_state.go).
 	bt btOps

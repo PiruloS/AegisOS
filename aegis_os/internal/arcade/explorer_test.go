@@ -56,9 +56,9 @@ func TestSmartImportMultiDiskAndClassification(t *testing.T) {
 		"000-lo.lo": "LO",
 	})
 	writeTestZip(t, filepath.Join(usbDir, "console_pack.zip"), map[string]string{
-		"nes/Mario.nes":    "NESDATA",
-		"gba/Metroid.gba":  "GBADATA",
-		"readme.txt":       "ignore",
+		"nes/Mario.nes":   "NESDATA",
+		"gba/Metroid.gba": "GBADATA",
+		"readme.txt":      "ignore",
 	})
 
 	repo := NewRepository(primaryBase, filepath.Join(tmp, "cores"))
@@ -148,8 +148,8 @@ func TestClassifyAndParseDiskImages(t *testing.T) {
 	gbuf[511] = 0xAA
 	gbuf[446+4] = 0xEE // protective MBR
 	copy(gbuf[512:520], []byte("EFI PART"))
-	binary.LittleEndian.PutUint64(gbuf[512+72:512+80], 2)  // partLBA = 2 (offset 1024)
-	binary.LittleEndian.PutUint32(gbuf[512+80:512+84], 4)  // numEntries
+	binary.LittleEndian.PutUint64(gbuf[512+72:512+80], 2) // partLBA = 2 (offset 1024)
+	binary.LittleEndian.PutUint32(gbuf[512+80:512+84], 4) // numEntries
 	binary.LittleEndian.PutUint32(gbuf[512+84:512+88], 128)
 	// Entry 0 at 1024
 	gbuf[1024] = 0xAF // non-zero TypeGUID

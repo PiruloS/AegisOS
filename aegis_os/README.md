@@ -1,11 +1,13 @@
 # Aegis OS (Open Source Edition)
 
+> **Beta, acceso anticipado: AegisOS está en desarrollo. Puede fallar y cambiar de una versión a otra. Probado en máquina virtual y en pocos equipos reales.**
+
 Sistema operativo ligero para HTPC, Mini-PCs, notebooks y consolas retro basado en **Tiny Core Linux 15 (x86_64, Kernel 6.6.8)**, **Go (`aegisd`)** y **C++ / SDL2 (`aegis-ui`)**.
 
 Esta edición es **100% libre y apta para GitHub**: no incluye marcas registradas, logos de terceros, ROMs, archivos BIOS, claves API ni clientes de servicios propietarios.
 
 - **Para usarlo:** [Guía rápida](docs/GUIA.md)
-- **Qué cambió:** [CHANGELOG](CHANGELOG.md) (versión actual: 0.8.7)
+- **Qué cambió:** [CHANGELOG](CHANGELOG.md) (versión actual: 0.9.0)
 - **Dónde se probó:** [Equipos probados](docs/COMPATIBILIDAD.md)
 
 ## Novedades de la 0.8.0

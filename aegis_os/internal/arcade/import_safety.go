@@ -319,6 +319,8 @@ func sniffDiscSystem(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".iso":
 		return sniffISOSystem(path)
+	case ".chd":
+		return sniffCHDSystem(path)
 	case ".cue":
 		for _, ref := range cueTrackFiles(path) {
 			return sniffISOSystem(filepath.Join(dir, ref))

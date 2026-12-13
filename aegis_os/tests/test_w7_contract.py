@@ -141,7 +141,7 @@ class WhitelistTest(unittest.TestCase):
         "video_shader_enable", "video_shader",
     }
     PREF_KEYS = {"aspect", "integer_scale", "rewind", "autosave_state", "vsync", "frame_delay", "frameskip", "smooth",
-                 "show_fps", "runahead", "shader"}
+                 "show_fps", "runahead", "shader", "perf"}
 
     @classmethod
     def setUpClass(cls):

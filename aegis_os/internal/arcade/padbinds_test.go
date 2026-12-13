@@ -129,7 +129,9 @@ func TestPadSetupWritesPlayersAndMergedDB(t *testing.T) {
 	_ = os.WriteFile(db2, []byte("03000000aaaa0000bbbb000000000000,MyPad,a:b1,platform:Linux,"), 0o644)
 	l := &Launcher{
 		ConfigRoot: dir,
-		ListPads:   func() []PadInfo { return []PadInfo{{Index: 0, Name: "Aegis Virtual Pad 1"}, {Index: 1, Name: "Xbox 360 Controller"}} },
+		ListPads: func() []PadInfo {
+			return []PadInfo{{Index: 0, Name: "Aegis Virtual Pad 1"}, {Index: 1, Name: "Xbox 360 Controller"}}
+		},
 		PhoneSlots: func() []int { return nil },
 		PadDBFiles: []string{db1, filepath.Join(dir, "missing.txt"), db2},
 		SystemSDL:  filepath.Join(dir, "no-sdl.so"),

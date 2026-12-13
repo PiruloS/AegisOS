@@ -30,22 +30,23 @@ const etaWindow = 10 * time.Second
 
 // ImportProgress is the JSON the TV reads (arcade_status -> arcade.import_progress).
 type ImportProgress struct {
-	Active       bool           `json:"active"`
-	Kind         string         `json:"kind"`  // usb, explorer, bios
-	Phase        string         `json:"phase"` // "", contando, copiando, extrayendo, bios, caratulas, listo
-	FilesTotal   int64          `json:"files_total"`
-	FilesDone    int64          `json:"files_done"`
-	BytesTotal   int64          `json:"bytes_total"`
-	BytesDone    int64          `json:"bytes_done"`
-	Current      string         `json:"current"`
-	StartedAt    int64          `json:"started_at"`
-	ETASeconds   int            `json:"eta_seconds"`
-	TotalPartial bool           `json:"total_partial"`
-	Percent      int            `json:"percent"`
-	Errors       int64          `json:"errors"`
-	LastError    string         `json:"last_error"`
-	Canceled     bool           `json:"canceled"`
-	BiosResult   *BiosDirReport `json:"bios_result,omitempty"`
+	Active       bool            `json:"active"`
+	Kind         string          `json:"kind"`  // usb, explorer, bios
+	Phase        string          `json:"phase"` // "", contando, copiando, extrayendo, bios, caratulas, listo
+	FilesTotal   int64           `json:"files_total"`
+	FilesDone    int64           `json:"files_done"`
+	BytesTotal   int64           `json:"bytes_total"`
+	BytesDone    int64           `json:"bytes_done"`
+	Current      string          `json:"current"`
+	StartedAt    int64           `json:"started_at"`
+	ETASeconds   int             `json:"eta_seconds"`
+	TotalPartial bool            `json:"total_partial"`
+	Percent      int             `json:"percent"`
+	Errors       int64           `json:"errors"`
+	LastError    string          `json:"last_error"`
+	Canceled     bool            `json:"canceled"`
+	BiosResult   *BiosDirReport  `json:"bios_result,omitempty"`
+	Covers       *CoversProgress `json:"covers,omitempty"` // kind caratulas: found / not found / network failed
 }
 
 type progSample struct {
@@ -68,6 +69,7 @@ type importRun struct {
 	phase, current, lastErr string
 	samples                 []progSample
 	result                  *BiosDirReport
+	covers                  atomic.Pointer[coversStats]
 	stop                    chan struct{}
 	stopOnce                sync.Once
 }
@@ -87,12 +89,12 @@ func beginImport(kind string) (*importRun, error) {
 	r.active.Store(true)
 	r.phase = "contando"
 	curRun.Store(r)
-	go r.sampler()
+	go r.sampler(importSampleEvery) // read here: tests change the variable while an old sampler may still run
 	return r, nil
 }
 
-func (r *importRun) sampler() {
-	t := time.NewTicker(importSampleEvery)
+func (r *importRun) sampler(every time.Duration) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {
@@ -310,6 +312,7 @@ func ImportProgressNow() ImportProgress {
 	r.mu.Lock()
 	p.Phase, p.Current, p.LastError, p.BiosResult = r.phase, r.current, r.lastErr, r.result
 	samples := r.samples
+	p.Covers = r.covers.Load().snapshot()
 	var window []progSample
 	if n := len(samples); n > 0 {
 		last := samples[n-1].at

@@ -42,17 +42,19 @@ type BrowserEntry struct {
 
 // ImportReport summarizes one SmartImport run.
 type ImportReport struct {
-	ImportedRoms     int      `json:"imported_roms"`
-	ExtractedPacks   int      `json:"extracted_packs"`
-	CopiedBios       int      `json:"copied_bios"`
-	Skipped          int      `json:"skipped"`
-	Failed           int      `json:"failed"`
-	Canceled         bool     `json:"canceled,omitempty"`
-	GamelistsCopied  int      `json:"gamelists_copied,omitempty"`
+	ImportedRoms    int  `json:"imported_roms"`
+	ExtractedPacks  int  `json:"extracted_packs"`
+	CopiedBios      int  `json:"copied_bios"`
+	Skipped         int  `json:"skipped"`
+	Failed          int  `json:"failed"`
+	Canceled        bool `json:"canceled,omitempty"`
+	GamelistsCopied int  `json:"gamelists_copied,omitempty"`
 	// Unclassified lists files whose console could not be told apart; they were not copied.
 	Unclassified []string `json:"unclassified,omitempty"`
+	// UnclassifiedPaths are the full source paths of Unclassified, same order (R3: the TV asks for the console, then arcade_classify).
+	UnclassifiedPaths []string `json:"unclassified_paths,omitempty"`
 	// BiosWarnings lists firmware files that were copied but look wrong (bad checksum, broken zip).
-	BiosWarnings []string `json:"bios_warnings,omitempty"`
+	BiosWarnings     []string `json:"bios_warnings,omitempty"`
 	TargetRoot       string   `json:"target_root"`
 	DetectedSystems  []string `json:"detected_systems"`
 	TriggeredScraper bool     `json:"triggered_scraper"`
@@ -778,7 +780,7 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 				return
 			}
 			// A BIOS or emulator pack: take only its firmware, never its files as games.
-			if (isPackRoot(ents) || isBiosishDirName(strings.ToLower(filepath.Base(p))) || packTreeNames[strings.ToLower(filepath.Base(p))]) {
+			if isPackRoot(ents) || isBiosishDirName(strings.ToLower(filepath.Base(p))) || packTreeNames[strings.ToLower(filepath.Base(p))] {
 				progPhase("bios", p)
 				pl := planPackTree(p)
 				for _, b := range pl.Bios {
@@ -866,6 +868,7 @@ func SmartImport(repo *Repository, statePath, srcPath, targetDisk string, autoSc
 				rep.Skipped++
 				if len(rep.Unclassified) < maxReportErrors {
 					rep.Unclassified = append(rep.Unclassified, filepath.Base(p))
+					rep.UnclassifiedPaths = append(rep.UnclassifiedPaths, p)
 				}
 				return
 			}

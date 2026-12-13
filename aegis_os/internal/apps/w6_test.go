@@ -110,10 +110,12 @@ func TestStreamingTemplates(t *testing.T) {
 		"Prime Video": {"webapp", true, ""},
 		"Crunchyroll": {"webapp", false, ""},
 		"Pluto TV":    {"webapp", false, ""},
+		"Twitch":      {"webapp", false, ""}, "Spotify": {"webapp", false, ""}, "YouTube Music": {"webapp", false, ""}, "Kick": {"webapp", false, ""},
+		"Apple TV+": {"webapp", false, ""}, "Paramount+": {"webapp", false, ""}, "Stremio": {"webapp", false, ""},
 	}
 	tpl := StreamingTemplates()
-	if len(tpl) != 7 {
-		t.Fatalf("want 7 templates, got %d", len(tpl))
+	if len(tpl) != 14 {
+		t.Fatalf("want 14 templates, got %d", len(tpl))
 	}
 	for _, e := range tpl {
 		w, ok := want[e.Name]
@@ -135,7 +137,7 @@ func TestAddStreamingAppsNoNetworkAndIdempotent(t *testing.T) {
 		}
 	}
 	added, _ := AddStreamingApps(p)
-	if len(added) != 7 {
+	if len(added) != 14 {
 		t.Fatalf("added %v", added)
 	}
 	again, _ := AddStreamingApps(p)
@@ -154,7 +156,7 @@ func TestAddStreamingAppsNoNetworkAndIdempotent(t *testing.T) {
 			n++
 		}
 	}
-	if n != 7 {
+	if n != 14 {
 		t.Fatalf("catalog has %d streaming apps", n)
 	}
 }
@@ -251,7 +253,7 @@ func TestNoLaunchErrorWhenStoppedOrLate(t *testing.T) {
 	mr := &mockRunner{bins: map[string]string{"brave-browser": "/usr/bin/brave-browser"}}
 	ln := NewLauncher(t.TempDir())
 	ln.Runner = mr
-	if _, err := ln.LaunchAppWithState("stream_netflix", "", sp, false); err != nil {
+	if _, err := ln.LaunchAppWithState("stream_pluto", "", sp, false); err != nil {
 		t.Fatal(err)
 	}
 	ln.Stop() // asked by the user
@@ -262,7 +264,7 @@ func TestNoLaunchErrorWhenStoppedOrLate(t *testing.T) {
 	old := earlyExitWindow
 	earlyExitWindow = 20 * time.Millisecond
 	t.Cleanup(func() { earlyExitWindow = old })
-	if _, err := ln.LaunchAppWithState("stream_netflix", "", sp, false); err != nil {
+	if _, err := ln.LaunchAppWithState("stream_pluto", "", sp, false); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(60 * time.Millisecond)

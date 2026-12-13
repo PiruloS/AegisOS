@@ -18,6 +18,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"log"
@@ -35,6 +36,7 @@ import (
 	"aegis/internal/installer"
 	"aegis/internal/state"
 	"aegis/internal/update"
+	"aegis/internal/updatenet"
 )
 
 const (
@@ -328,7 +330,29 @@ func startUpdateJob(kind, path string) (UpdateJob, bool) {
 	return j, true
 }
 
+// updKey is the public key that packages must be signed with (tests replace netPubKey).
+func updKey() ed25519.PublicKey {
+	if netPubKey != nil {
+		return netPubKey
+	}
+	return updatenet.PublicKey()
+}
+
+// cleanNetDownloads deletes the packages that the download made (net-*) except keep, and only when no download runs.
+func cleanNetDownloads(keep string) {
+	netSvc.mu.Lock()
+	busy := netSvc.job.Running
+	netSvc.mu.Unlock()
+	if !busy {
+		updatenet.RemoveDownloaded(netDir(), keep)
+	}
+}
+
 func runUpdateJob(kind, path string, set func(func(*UpdateJob))) error {
+	// U-M1: a package with a wrong signature is never applied, whoever asks. No manifest.sig (a USB package) is allowed.
+	if kind == "apply" && updatenet.VerifyDir(path, updKey()) == updatenet.SigBad {
+		return errors.New(updatenet.CodeBadSignature + ": la firma del paquete no es valida")
+	}
 	u, done, err := updOpen(func(p update.Progress) {
 		set(func(j *UpdateJob) { j.Step, j.File, j.DoneBytes, j.TotalBytes = p.Step, p.File, p.Done, p.Total })
 	}, kind == "apply")
@@ -350,6 +374,7 @@ func runUpdateJob(kind, path string, set func(func(*UpdateJob))) error {
 	target, err := u.Apply(path)
 	if err == nil {
 		set(func(j *UpdateJob) { j.Target = target })
+		cleanNetDownloads(path) // U-M2: older downloaded copies are not needed; the one on trial stays
 	}
 	return err
 }
@@ -367,6 +392,9 @@ func updateQuick(cmd string) (string, error) {
 	switch cmd {
 	case "update_confirm":
 		err = u.Confirm()
+		if err == nil {
+			cleanNetDownloads("") // U-M2: the new version is good: the downloaded copy is not needed any more
+		}
 	case "update_rollback":
 		target, err = u.Rollback()
 	case "update_ack_failed":
@@ -493,6 +521,13 @@ var updUIFresh = func() bool {
 
 // updateWatcher runs for the life of aegisd. Poll is the pause between checks (tests use a short one).
 func updateWatcher(stop <-chan struct{}, poll time.Duration) {
+	// U-M2: partial downloads left by a power cut or a restart.
+	netSvc.mu.Lock()
+	busyNet := netSvc.job.Running
+	netSvc.mu.Unlock()
+	if !busyNet {
+		updatenet.CleanWork(netDir())
+	}
 	wait := func(d time.Duration) bool {
 		select {
 		case <-stop:

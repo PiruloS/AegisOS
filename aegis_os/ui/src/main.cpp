@@ -4,6 +4,7 @@
 #include "reslist.hpp"
 #include "qrlayout.hpp"
 #include "importui.hpp"
+#include "r3tv.hpp"
 #include "advscreens.hpp"
 #include "retrologic.hpp"
 #include "syslogic.hpp"
@@ -12,6 +13,16 @@
 #include "updatescreens.hpp"
 #include "driverslogic.hpp"
 #include "design.hpp"
+#include "gameview.hpp"
+#include "settingsmenu.hpp"
+#include "fitscreen.hpp"
+#include "gamelist.hpp"
+#include "hintbar.hpp"
+#include "homehub.hpp"
+#include "osk.hpp"
+#include "searchlogic.hpp"
+#include "wizard.hpp"
+#include "padnav.hpp"
 #include "padscreens.hpp"
 #include "status.hpp"
 
@@ -81,6 +92,7 @@ enum class ModalKind {
     BACKUP,           // back up / restore to a USB drive, and the safe-mode screen (backupscreens.hpp)
     UPDATE,           // update the installed system from a USB drive, or go back (updatescreens.hpp)
     ADV,              // wave 7 list screens: game settings, buttons, energy, network, sound, system (advscreens.hpp)
+    FIT_TEST,         // 0.9.0: "Ajustar a la pantalla": frame and arrows on the 4 corners, 0 to 15 % (fitscreen.hpp)
 };
 
 struct TextureCache {
@@ -328,7 +340,7 @@ bool is_slow_cmd(const std::string& req) {
         "hw_wifi_scan", "hw_wifi_connect", "hw_bt_scan", "hw_bt_connect", "hw_bt_disconnect", "hw_status",
         "hw_autodetect", "arcade_scrape", "arcade_usb_import", "diag_export", "bundle_usb_scan", "explorer_browse",
         "explorer_volumes", "explorer_import", "install_disks", "install_start", "backup", "app_install_native",
-        "app_import_manifest", "launch_app", "apps_add_streaming",
+        "app_import_manifest", "launch_app", "apps_add_streaming", "apps_add_media_server", "arcade_classify",
         // W5 fix M-3: each one is followed by a status read and runs in the background lane.
         "regen_pin", "setup_complete", "set_access",
         // Wave 4a: approving a package copies files; the backup jobs start at once but read the USB drive to list.
@@ -373,7 +385,8 @@ std::string query_unix_socket(const char* sock_path, const std::string& req, FdS
                             req.find("\"cmd\":\"sys_time_sync\"") != std::string::npos) ? kNetLimitMs
                          : (req.find("\"cmd\":\"backup_list\"") != std::string::npos || req.find("\"cmd\":\"sys_storage\"") != std::string::npos ||
                             req.find("\"cmd\":\"sys_usb_eject\"") != std::string::npos) ? kBackupListLimitMs
-                         : is_slow_cmd(req) ? kScanLimitMs : kShortLimitMs;
+                         : (is_slow_cmd(req) || req == R"({"cmd":"status"})") ? kScanLimitMs  // first load: the whole list (~5 MB)
+                         : kShortLimitMs;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limit_ms);
     auto left_ms = [&]() {
         return int(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count());
@@ -436,7 +449,7 @@ std::string query_unix_socket(const char* sock_path, const std::string& req, FdS
         sent += size_t(w);
     }
     std::string out;
-    char buf[8192];
+    char buf[65536];
     while (left_ms() > 0) {
         pollfd pr{fd, POLLIN, 0};
         int rc = ::poll(&pr, 1, left_ms());
@@ -444,8 +457,10 @@ std::string query_unix_socket(const char* sock_path, const std::string& req, FdS
         if (rc <= 0) break;  // overall limit reached
         ssize_t n = ::read(fd, buf, sizeof(buf));
         if (n <= 0) break;
+        // B P1-4: look for the end of line only in the new piece (a 5 MB answer was re-scanned on every 8 KB read).
+        const bool done = std::memchr(buf, '\n', size_t(n)) != nullptr;
         out.append(buf, size_t(n));
-        if (out.find('\n') != std::string::npos) break;
+        if (done) break;
     }
     release();
     return out;
@@ -729,80 +744,76 @@ void write_ui_status(int w, int h, const char* driver, ScreenMode mode, ModalKin
         << "}\n";
 }
 
-std::vector<aegis::SystemItem> build_systems(const std::vector<aegis::ArcadeGameItem>& games) {
-    struct Meta { const char* key; const char* label; const char* core; bool always; };
-    static const Meta kDefs[] = {
-        {"arcade", "Arcade", "FBNeo", true},
-        {"neogeo", "Neo Geo", "MAME / FBNeo", true},
-        {"snes", "Super Nintendo", "Snes9x", true},
-        {"nes", "NES", "FCEUmm", true},
-        {"fds", "Famicom Disk", "FCEUmm", false},
-        {"n64", "Nintendo 64", "Mupen64Plus", true},
-        {"gba", "Game Boy Advance", "mGBA", true},
-        {"gb", "Game Boy", "Gambatte", true},
-        {"gbc", "Game Boy Color", "Gambatte", true},
-        {"virtualboy", "Virtual Boy", "Mednafen VB", false},
-        {"genesis", "Mega Drive", "Genesis Plus", true},
-        {"sega32x", "Sega 32X", "PicoDrive", false},
-        {"segacd", "Sega CD", "Genesis Plus", false},
-        {"sms", "Master System", "Genesis Plus", true},
-        {"gg", "Game Gear", "Genesis Plus", true},
-        {"sg1000", "SG-1000", "Genesis Plus", false},
-        {"pce", "PC Engine", "Beetle PCE", true},
-        {"supergrafx", "SuperGrafx", "Beetle PCE", false},
-        {"ps1", "PlayStation", "PCSX ReARMed", true},
-        {"psp", "PSP", "PPSSPP", true},
-        {"dreamcast", "Dreamcast", "Flycast", true},
-        {"naomi", "NAOMI", "Flycast", false},
-        {"atomiswave", "Atomiswave", "Flycast", false},
-        {"ngp", "Neo Geo Pocket", "Beetle NGP", false},
-        {"ngpc", "NGP Color", "Beetle NGP", false},
-        {"wswan", "WonderSwan", "Beetle Cygne", false},
-        {"atari2600", "Atari 2600", "Stella", true},
-        {"atari5200", "Atari 5200", "Atari800", false},
-        {"atari7800", "Atari 7800", "ProSystem", false},
-        {"lynx", "Atari Lynx", "Handy", false},
-        {"msx", "MSX / MSX2", "blueMSX", false},
-        {"colecovision", "ColecoVision", "blueMSX", false},
-        {"intellivision", "Intellivision", "FreeIntv", false},
-        {"vectrex", "Vectrex", "VecX", false},
-    };
-    std::vector<aegis::SystemItem> out;
-    out.push_back(aegis::SystemItem{"all", "Todas las ROMs", "Multi-Sistema", int(games.size())});
-    for (const auto& d : kDefs) {
-        int cnt = 0;
-        for (const auto& g : games) {
-            if (g.system_key == d.key) ++cnt;
-        }
-        if (cnt > 0 || d.always) {
-            out.push_back(aegis::SystemItem{d.key, d.label, d.core, cnt});
-        }
-    }
-    return out;
+// 0.9.0 R2 (TV-2): game list order and filter (A#12), the virtual rows above the consoles (A#10) and the search in all consoles (A#14).
+aegis::glist::Order g_order = aegis::glist::Order::DEFAULT;
+aegis::glist::Filter g_filter = aegis::glist::Filter::ALL;
+const std::vector<aegis::RecentItem>* g_recents_ptr = nullptr;  // points at st.recents (st lives as long as main)
+constexpr const char* kSearchKey = "__search";                    // virtual console: the query is searched in ALL consoles
+std::vector<std::string> g_search_hist;                           // last 5 searches, newest first
+
+std::string aegis_file(const char* name) {
+    const char* home = std::getenv("HOME");
+    return home ? std::string(home) + "/.aegis/" + name : std::string();
 }
 
-std::vector<aegis::ArcadeGameItem> games_for_system(const std::vector<aegis::ArcadeGameItem>& all, const std::string& sys, const std::string& query = "") {
-    auto lower_s = [](std::string v) {
-        for (char& c : v) c = char(std::tolower(static_cast<unsigned char>(c)));
-        return v;
-    };
-    std::string q = lower_s(query);
-    std::vector<aegis::ArcadeGameItem> out;
-    for (const auto& g : all) {
-        if (sys.empty() || sys == "all" || g.system_key == sys) {
-            if (!q.empty()) {
-                if (lower_s(g.title).find(q) == std::string::npos &&
-                    lower_s(g.file_name).find(q) == std::string::npos &&
-                    lower_s(g.system_label).find(q) == std::string::npos) {
-                    continue;
-                }
-            }
-            out.push_back(g);
-        }
-    }
-    return out;
+// A#13 / A#1: the logic lives in gameview.hpp (tested in tests/test_gameview.cpp).
+std::vector<aegis::SystemItem> build_systems(const aegis::DaemonStatus& s) {
+    auto v = aegis::build_systems_list(s.games, s.recents);
+    std::vector<aegis::SystemItem> head;
+    head.push_back(aegis::SystemItem{kSearchKey, "Buscar en todas las consolas", "Todas las consolas", 0});
+    for (const auto& r : aegis::hub::virtual_rows(s.recents, s.games)) head.push_back(aegis::SystemItem{r.key, r.label, "", r.count});
+    v.insert(v.begin(), head.begin(), head.end());
+    return v;
 }
 
+// A#1: one cached index list; the 4 callers keep the same call and get a view, not a copy of 9,100 games.
+aegis::GameListCache g_game_list_cache;
+// R2: the same call also gives the virtual rows, the order and the filter. Plain lists (order and filter off) come straight
+// from the cache; the other ones are built once and kept until the list, the console, the query or the order change.
+aegis::GameView games_for_system(const std::vector<aegis::ArcadeGameItem>& all, const std::string& sys, const std::string& query = "") {
+    static std::string c_sys, c_q, c_recents;
+    static aegis::glist::Order c_order = aegis::glist::Order::DEFAULT;
+    static aegis::glist::Filter c_filter = aegis::glist::Filter::ALL;
+    static const void* c_first = nullptr;
+    static size_t c_n = 0;
+    static aegis::GameView c_view;
+    const bool virt = aegis::hub::is_virtual(sys);
+    static const std::vector<aegis::RecentItem> no_recents;
+    const std::vector<aegis::RecentItem>& rec = g_recents_ptr ? *g_recents_ptr : no_recents;
+    const bool plain = !virt && g_order == aegis::glist::Order::DEFAULT && g_filter == aegis::glist::Filter::ALL;
+    if (plain) return g_game_list_cache.get(all, sys, query);
+    std::string rs;
+    for (size_t i = 0; i < rec.size() && i < 12; ++i) rs += rec[i].system + ":" + rec[i].file + "|";
+    const aegis::GameView base = virt ? aegis::GameView() : g_game_list_cache.get(all, sys, query);
+    const void* first = virt ? (all.empty() ? nullptr : static_cast<const void*>(&all[0])) : (base.empty() ? nullptr : static_cast<const void*>(&base[0]));
+    const size_t n = virt ? all.size() : base.size();
+    // a favourite toggled or a list refresh gives a new array (first / size change); the signature of the games changes with it
+    static unsigned long long c_sig = 0;
+    unsigned long long sig = 1469598103934665603ULL;
+    for (const auto& g : all) sig = (sig ^ (unsigned long long)(g.favorite ? 3 : 1) ^ (g.title.size() << 4) ^ (g.has_cover ? 1ULL << 40 : 0)) * 1099511628211ULL;
+    if (sys == c_sys && query == c_q && g_order == c_order && g_filter == c_filter && first == c_first && n == c_n && rs == c_recents && sig == c_sig) return c_view;
+    std::vector<aegis::ArcadeGameItem> items;
+    if (!virt) {
+        for (size_t i = 0; i < base.size(); ++i) items.push_back(base[i]);
+    } else if (sys == kSearchKey) {
+        items = aegis::search::all_consoles(all, query);
+    } else {
+        items = aegis::hub::games_of(sys, rec, all);
+        if (!query.empty()) {
+            const std::string q = aegis::glist::fold(query);
+            items.erase(std::remove_if(items.begin(), items.end(), [&](const aegis::ArcadeGameItem& g) { return aegis::glist::fold(g.title).find(q) == std::string::npos; }), items.end());
+        }
+    }
+    // the search keeps its own ranking and "Continuar jugando" is one game: no order for them
+    const auto order = (sys == kSearchKey || sys == aegis::hub::kContinue || sys == aegis::hub::kRecents) ? aegis::glist::Order::DEFAULT : g_order;
+    items = aegis::glist::apply(items, order, g_filter, rec);
+    auto snap = std::make_shared<const std::vector<aegis::ArcadeGameItem>>(std::move(items));
+    auto idx = std::make_shared<std::vector<int>>(snap->size());
+    for (size_t i = 0; i < idx->size(); ++i) (*idx)[i] = int(i);
+    c_view = aegis::GameView(snap, idx);
+    c_sys = sys; c_q = query; c_order = g_order; c_filter = g_filter; c_first = first; c_n = n; c_recents = rs; c_sig = sig;
+    return c_view;
+}
 std::string upper_ascii(std::string s) {
     for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
     return s;
@@ -1165,15 +1176,32 @@ int main(int argc, char** argv) {
         SDL_QueryTexture(logo_tex, nullptr, nullptr, &lw, &lh);
         logo_w = std::max(1, int(double(lw) * (double(m.logo_h) / std::max(1, lh))));
     }
-    std::vector<aegis::SystemItem> systems = build_systems(st.games);
+    g_recents_ptr = &st.recents;
+    g_search_hist = aegis::search::load(aegis_file("ui_search.txt"));
+    std::vector<aegis::SystemItem> systems = build_systems(st);
 
-    ScreenMode mode = ScreenMode::STREAMING;
+    // 0.9.0 (A#11): the TV opens on the section used last (Streaming or Arcade).
+    ScreenMode mode = aegis::hub::load_section(aegis_file("ui_home.txt")) == "arcade" ? ScreenMode::ARCADE_WHEEL : ScreenMode::STREAMING;
     ModalKind modal = (!st.setup_done && st.connected) ? ModalKind::SETUP_WIZARD : ModalKind::NONE;
     int top_focus = -1;     // -1: body focused, 0: Streaming, 1: Arcade, 2: Apps, 3: Settings
-    int stream_focus = 0;   // 0: Primary CTA, 1: Todas Apps, 2: App Dock
+    int stream_focus = 0;   // 0: Primary CTA, 1: Todas Apps, 2: App Dock, 3: Continuar jugando (0.9.0 R3)
+    int strip_idx = 0;      // tile of the Continuar jugando strip that has the focus
+    int home_strip_n = 0;   // tiles drawn in the last frame (0 = no strip: no recent game, or no room)
+    std::vector<aegis::ArcadeGameItem> home_strip_games;  // the games of those tiles, newest first
     int dock_idx = 0;
     int dock_scroll = 0;
-    int wheel_idx = 1;      // Default Neo Geo
+    // 0.9.0 (A#10): the wheel starts on "Continuar jugando" (or Recientes / Favoritos) when there is one, else on the first console.
+    int wheel_idx = (systems.size() > 1 && aegis::hub::is_virtual(systems[1].key)) ? 1
+                    : std::max(0, std::min(int(systems.size()) - 1, aegis::find_system_index(systems, "all") + 1));
+    // A#13: the wheel can reorder or lose consoles when the list changes; stay on the same console by key.
+    auto rebuild_systems = [&]() {
+        std::string keep = (wheel_idx >= 0 && wheel_idx < int(systems.size())) ? systems[wheel_idx].key : std::string();
+        systems = build_systems(st);
+        int at = keep.empty() ? -1 : aegis::find_system_index(systems, keep);
+        wheel_idx = at >= 0 ? at : std::min(std::max(wheel_idx, 0), int(systems.size()) - 1);
+        if (wheel_idx < 0) wheel_idx = 0;
+    };
+    rebuild_systems();
     int wheel_btn = 0;      // 0: wheel, 1: Explorar CTA, 2: Gestor Web
     int game_idx = 0;
     int game_scroll = 0;
@@ -1197,8 +1225,9 @@ int main(int argc, char** argv) {
     float anim_dock_scroll = 0.0f;
     float anim_wheel_slide = 0.0f;
     int custom_idx = 0;
+    constexpr int kCustFixed = 8;  // fixed rows of the apps list (0.9.0 R3: 3 new ones); the apps start after them
     int cust_stage = 0;     // 0: list, 1: URL/pkg input, 2: Name input
-    int cust_mode = 0;      // 0: web app, 1: native/tcz/AppImage, 2: manifest JSON URL
+    int cust_mode = 0;      // 0: web app, 1: native/tcz/AppImage, 2: manifest JSON URL, 3: Jellyfin address, 4: Plex address
     std::string cust_url = "https://";
     std::string cust_name;
     int hw_tab = 0;         // 0: Wi-Fi, 1: Bluetooth, 2: Audio y GPU
@@ -1247,7 +1276,6 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     bool osk_open = false;
     int osk_row = 1;
     int osk_col = 0;
-    bool osk_caps = false;
     bool rom_search_active = false;
     std::string rom_search;
     bool ctx_is_game = false;
@@ -1266,6 +1294,14 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     auto last_input_ts = std::chrono::steady_clock::now();  // idle clock for "turn the screen off"
     bool screen_blank = false;
     bool pad_in_use = false;          // last input came from a pad: the bottom bar shows pad button names
+    bool mouse_last = false;          // 0.9.0 (A#8): the last input was the mouse (the bar shows nothing); a key or a pad clears it
+    bool kbd_seen = false;            // a key was pressed at least once (before that, a pad plugged in decides the bar)
+    aegis::osk::Board osk_board;      // 0.9.0 (A#9): page (letters / symbols / accents) and capitals of the on-screen keyboard
+    int fit_pct = 0;                  // 0.9.0 (A#7): the value being tried on the "Ajustar a la pantalla" test screen
+    bool fit_from_wizard = false;     // the test screen was opened by the first-start guide: it goes back there
+    bool fit_asked_first = false;     // the first start already opened the test screen once
+    int hist_pick = 0;                // 0.9.0 (A#14): which of the last 5 searches the Enter key loads
+    bool trig_l_armed = true, trig_r_armed = true;  // L2 / R2 pulled: one letter jump per pull
     aegis::PadFamily active_family = aegis::PadFamily::GENERIC;
     int pend_btn = 0;                 // PENDING modal: 0 accept, 1 reject, 2 decide later
     std::string pend_dismissed_id;    // request the user chose to decide later: do not reopen it by itself
@@ -1282,6 +1318,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     bool launch_panel_was_vis = false;
     long long app_err_seen_seq = 0;      // app_launch_error.seq already handled (wave 6)
     bool app_err_inited = false;
+    std::string notice_retry_app;        // 0.9.0 R3: app to relaunch while the notice (app_closed) is on screen; empty = no Reintentar
 
     auto start_ts = std::chrono::steady_clock::now();
     int last_minute = -1;
@@ -1299,6 +1336,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     bool cursor_down = false;
     bool cursor_ever_moved = false;
     bool cursor_was_vis = false;
+    aegis::padnav::CursorRule cur_rule;   // 0.9.0 R4: a navigation press hides the cursor, a real mouse move shows it
+    aegis::padnav::Repeater dpad_rep;     // 0.9.0 R4: d-pad buttons and hats repeat while held
     bool toast_was_vis = false;
     bool pin_banner_vis = false;
     bool pin_banner_was_vis = false;
@@ -1310,6 +1349,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         HZ_TOP,
         HZ_STREAM_CTA,
         HZ_DOCK,
+        HZ_HOME_TILE,
         HZ_CHOICE,
         HZ_WHEEL_BTN,
         HZ_WHEEL_ROW,
@@ -1330,8 +1370,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         HZ_EXP_IMPORT,
         HZ_EXP_SCRAPE,
         HZ_EXP_BIOS,
+        HZ_EXP_ASSIGN,
         HZ_CTX_ROW,
         HZ_WIZ_BTN,
+        HZ_FIT_BTN,
         HZ_OSK_KEY,
         HZ_OSK_TOGGLE,
         HZ_PEND_BTN,
@@ -1415,7 +1457,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         post_status([&, then](aegis::DaemonStatus&& ns) {
             if (ns.connected) {
                 st = std::move(ns);
-                systems = build_systems(st.games);
+                rebuild_systems();
             }
             if (then) then();
             dirty = true;
@@ -1424,10 +1466,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
     write_ui_status(width, height, rinfo.name, mode, modal, st);
 
-    static constexpr int kSettingsCatCount = 7;
+    static constexpr int kSettingsCatCount = aegis::smenu::kCats;  // 0.9.0 A#19: 6 categories, 8 rows at most
     // Wave 7 rows: Pantalla +1 (margin of the TV), Conectividad +2 (network, sound), Arcade +2 (settings and buttons of
     // all games), Sistema +2 (energy, information), and the new category 6 "Hora e idioma".
-    static const int kSettingsRowsPerCat[kSettingsCatCount] = {9, 10, 7, 9, 12, 3, 4};  // 0.8.3: Sistema +1 (Drivers)
 
     auto browse_explorer_path = [&](const std::string& p) {
         // A mount can take seconds: ask in the background, show the answer when it arrives (A2).
@@ -1692,6 +1733,28 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     };
 
     // Accessibility (wave 5): the daemon keeps the three choices; the TV adopts the answer and redraws.
+    // 0.9.0 (A#7): the test screen of "Ajustar a la pantalla" (fitscreen.hpp). One value, 0 to 15 %, in state.ui_overscan.
+    auto fit_open = [&](bool from_wizard) {
+        fit_pct = aegis::fit::shown_pct(st.access_safe_pct, st.ui_overscan);
+        fit_from_wizard = from_wizard;
+        modal = ModalKind::FIT_TEST;
+        osk_open = false;
+        dirty = true;
+    };
+    auto fit_close = [&](bool save) {
+        if (save) {
+            query_unix_socket(sock_path, "{\"cmd\":\"ui_pref_set\",\"key\":\"overscan\",\"value\":" + std::to_string(fit_pct) + "}");
+            // the old "Margen seguro" goes to 0 so that the two settings never fight (the TV margin wins when it is above 0)
+            if (st.access_safe_pct != 0) query_unix_socket(sock_path, R"({"cmd":"set_access","safe_pct":0})");
+            st = fetch_status(sock_path);
+            sync_live_appearance();
+            set_toast("Pantalla ajustada: " + std::to_string(fit_pct) + "%");
+        }
+        modal = fit_from_wizard ? ModalKind::SETUP_WIZARD : ModalKind::SETTINGS;
+        fit_from_wizard = false;
+        dirty = true;
+    };
+
     auto apply_access_cmd = [&](const std::string& json, const std::string& ok_msg) {
         // W5 fix M-3: background lane; the answer is adopted on the main thread.
         g_async.post(json, [&, ok_msg](const std::string& raw) {
@@ -1720,6 +1783,35 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
     auto pick_from = [&](const std::string& title, std::vector<std::string> labels, int cur, std::function<void(int)> apply) {
         main_pop.show(title, std::move(labels), cur, [&, apply](int i) { apply(i); dirty = true; });
         dirty = true;
+    };
+
+    // 0.9.0 A#3/A#4: "Apagar o reiniciar" is a list chosen by id (settingsmenu.hpp), and turning off or restarting
+    // the PC asks once more in a second list ("No, volver" is the first and the focused answer).
+    auto run_power_choice = [&](const std::string& id) {
+        const bool off = (id == "poweroff");
+        const auto what = off ? aegis::advui::ShutScreen::What::POWEROFF : aegis::advui::ShutScreen::What::REBOOT;
+        shut_scr.start(what, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_ts).count());
+        query_unix_socket(sock_path, std::string(R"({"cmd":"power_action","action":")") + id + "\"}");
+        set_toast(off ? "Apagando sistema..." : "Reiniciando sistema...");
+    };
+    auto open_power_menu = [&]() {
+        std::vector<std::string> labels;
+        for (const auto& pc : aegis::smenu::power_choices()) labels.push_back(pc.label);
+        const int last = int(labels.size()) - 1;
+        pick_from("Apagar o reiniciar", labels, last, [&](int i) {
+            const auto& pc = aegis::smenu::power_choices()[size_t(i)];
+            const std::string id = pc.id;
+            if (id == "cancel") return;
+            if (id == "restart_ui") {
+                set_toast("Reiniciando interfaz...");
+                query_unix_socket(sock_path, R"({"cmd":"power_action","action":"restart_ui"})");
+                return;
+            }
+            const std::string again = id == "poweroff" ? "Si, apagar el equipo" : "Si, reiniciar el equipo";
+            pick_from(id == "poweroff" ? "Seguro que quieres apagar?" : "Seguro que quieres reiniciar?", {"No, volver", again}, 0,
+                      [&, id](int j) { if (j == 1) run_power_choice(id); });
+        });
+        main_pop.idx = 0;
     };
 
     // 0.8.5: resolution list. The values are the modes the screen really offers (xrandr, via display_info), with
@@ -1836,7 +1928,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 });
                 return true;
             }
-            if ((row == 2 || row == 6) && (by_enter || by_side)) {
+            if (row == 6 && (by_enter || by_side)) {  // 0.9.0 A#6: one "Resolucion" row, from the screen's real list
                 open_resolution_list();
                 return true;
             }
@@ -1880,14 +1972,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 return true;
             }
             if (row == 9 && by_enter) {
-                std::vector<std::string> l;
-                for (int v = 0; v <= 10; ++v) l.push_back(v == 0 ? std::string("Apagado") : std::to_string(v) + "%");
-                pick_from("Margen de la TV", l, std::clamp(st.ui_overscan, 0, 10), [&](int i) {
-                    query_unix_socket(sock_path, "{\"cmd\":\"ui_pref_set\",\"key\":\"overscan\",\"value\":" + std::to_string(i) + "}");
-                    st = fetch_status(sock_path);
-                    sync_live_appearance();
-                    set_toast(st.ui_overscan == 0 ? "Margen de TV apagado: manda Margen seguro" : "Margen de TV: " + std::to_string(st.ui_overscan) + "%");
-                });
+                fit_open(false);  // 0.9.0 (A#7): one setting, with a test screen
                 return true;
             }
         }
@@ -1920,13 +2005,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             }
         }
         if (cat == 5 && row == 0 && (by_enter || by_side)) {
-            static const int kSafe[5] = {0, 3, 5, 7, 10};
-            std::vector<std::string> l;
-            int cur = 2;
-            for (int i = 0; i < 5; ++i) { l.push_back(std::to_string(kSafe[i]) + "%"); if (kSafe[i] == st.access_safe_pct) cur = i; }
-            pick_from("Margen seguro", l, cur, [&](int i) {
-                apply_access_cmd("{\"cmd\":\"set_access\",\"safe_pct\":" + std::to_string(kSafe[i]) + "}", "Margen seguro: " + std::to_string(kSafe[i]) + "%");
-            });
+            fit_open(false);  // 0.9.0 (A#7): the old "Margen seguro" is the same setting now
             return true;
         }
         if (cat == 6 && row == 0 && (by_enter || by_side)) {
@@ -2002,12 +2081,6 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 query_unix_socket(sock_path, "{\"cmd\":\"set_cursor_prefs\",\"cursor_mode\":\"" + st.cursor_mode + "\",\"cursor_speed\":" + std::to_string(ns) + "}");
                 st = fetch_status(sock_path);
                 set_toast("Velocidad del cursor: " + std::to_string(st.cursor_speed) + "x");
-            } else if (row == 2) {
-                const char* ress[] = {"auto", "1280x720", "1280x800", "1920x1080"};
-                int ri = 0;
-                for (int i = 1; i < 4; ++i) if (st.resolution == ress[i]) { ri = i; break; }
-                ri = (ri + (step_dir != 0 ? step_dir : 1) + 4) % 4;
-                apply_ui_prefs_cmd(std::string(R"({"cmd":"set_ui_prefs","resolution":")") + ress[ri] + "\"}", std::string("Resolucion: ") + (ri == 0 ? "Auto" : ress[ri]));
             } else if (row == 3 && (is_enter || step_dir != 0)) {
                 std::string cmd = st.switch_hdmi_720p ? R"({"cmd":"set_hdmi_720p","enabled":false})" : R"({"cmd":"set_hdmi_720p","enabled":true})";
                 st = aegis::parse_daemon_status(query_unix_socket(sock_path, cmd));
@@ -2087,12 +2160,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 if (ns.connected) st.screen_off_min = ns.screen_off_min;
                 set_toast(st.screen_off_min == 0 ? "La pantalla no se apaga sola" : "Pantalla se apaga a los " + std::to_string(st.screen_off_min) + " min sin actividad");
             } else if (row == 9) {
-                // Margin of the TV (wave 7): the picture stays inside what the TV really shows. Left / right 1 %, Enter +2 %.
-                int nv = (step_dir != 0) ? std::clamp(st.ui_overscan + step_dir, 0, 10) : (st.ui_overscan >= 10 ? 0 : std::min(10, st.ui_overscan + 2));
-                query_unix_socket(sock_path, "{\"cmd\":\"ui_pref_set\",\"key\":\"overscan\",\"value\":" + std::to_string(nv) + "}");
-                st = fetch_status(sock_path);
-                sync_live_appearance();
-                set_toast(st.ui_overscan == 0 ? "Margen de TV apagado: manda Margen seguro" : "Margen de TV: " + std::to_string(st.ui_overscan) + "%");
+                if (is_enter || step_dir != 0) fit_open(false);  // 0.9.0 (A#7): the test screen replaces the two margins
             }
         } else if (cat == 2) {
             if (row == 0 && is_enter) {
@@ -2201,11 +2269,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         } else if (cat == 5) {
             // Accessibility: left / right or Enter changes the row; the daemon keeps the choice (set_access).
             if (row == 0) {
-                static const int kSafe[5] = {0, 3, 5, 7, 10};
-                int si = 2;
-                for (int i = 0; i < 5; ++i) if (kSafe[i] == st.access_safe_pct) { si = i; break; }
-                si = (si + (step_dir != 0 ? step_dir : 1) + 5) % 5;
-                apply_access_cmd("{\"cmd\":\"set_access\",\"safe_pct\":" + std::to_string(kSafe[si]) + "}", "Margen seguro: " + std::to_string(kSafe[si]) + "%");
+                fit_open(false);  // 0.9.0 (A#7)
             } else if (row == 1) {
                 const bool nv = !st.access_contrast;
                 apply_access_cmd(std::string("{\"cmd\":\"set_access\",\"high_contrast\":") + (nv ? "true}" : "false}"), nv ? "Alto contraste activado" : "Alto contraste apagado");
@@ -2255,23 +2319,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 set_toast("Reiniciando interfaz...");
                 query_unix_socket(sock_path, R"({"cmd":"power_action","action":"restart_ui"})");
             } else if (row == 5) {
-                if (!confirm_reboot) {
-                    confirm_reboot = true;
-                    set_toast("Pulsa de nuevo para REINICIAR el PC");
-                } else {
-                    shut_scr.start(aegis::advui::ShutScreen::What::REBOOT, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_ts).count());
-                    query_unix_socket(sock_path, R"({"cmd":"power_action","action":"reboot"})");
-                    set_toast("Reiniciando sistema...");
-                }
-            } else if (row == 6) {
-                if (!confirm_poweroff) {
-                    confirm_poweroff = true;
-                    set_toast("Pulsa de nuevo para APAGAR el PC");
-                } else {
-                    shut_scr.start(aegis::advui::ShutScreen::What::POWEROFF, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_ts).count());
-                    query_unix_socket(sock_path, R"({"cmd":"power_action","action":"poweroff"})");
-                    set_toast("Apagando sistema...");
-                }
+                open_power_menu();  // 0.9.0 A#3/A#4: one list for turn off / restart; rows 5 and 6 are not rows any more
             } else if (row == 7) {
                 // The PIN is optional and off by default: this switch asks for it on the web pages and the phone remote.
                 bool nv = !st.require_pin;
@@ -2307,6 +2355,17 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
     };
 
+    // 0.9.0: the Settings screen speaks in menu coordinates (category, row of settingsmenu.hpp); the handlers above
+    // still work on the old ones, so every press goes through this one door.
+    auto trigger_menu_row = [&](int c, int i, int step_dir, bool is_enter) {
+        const aegis::smenu::Row* mr = aegis::smenu::row_at(c, i);
+        if (mr) trigger_setting_row(mr->cat, mr->row, step_dir, is_enter);
+    };
+    auto menu_row_is_horizontal = [&](int c, int i) {
+        const aegis::smenu::Row* mr = aegis::smenu::row_at(c, i);
+        return mr && aegis::settings_row_is_horizontal(mr->cat, mr->row);
+    };
+
     auto visible_dock_apps = [&]() {
         std::vector<int> vis;
         for (int i = 0; i < int(st.apps.size()); ++i) {
@@ -2318,14 +2377,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         return vis;
     };
 
-    struct OskRow { const char* keys[12]; int count; };
-    static const OskRow kOskRows[5] = {
-        {{"1","2","3","4","5","6","7","8","9","0","-","_"}, 12},
-        {{"q","w","e","r","t","y","u","i","o","p","/",""}, 11},
-        {{"a","s","d","f","g","h","j","k","l","@","",""}, 10},
-        {{"MAY","z","x","c","v","b","n","m",".",":","",""}, 10},
-        {{".com","Espacio","Borrar","Aceptar","Ocultar","","","","","","",""}, 5},
-    };
+    // 0.9.0 (A#9): the keys live in osk.hpp (3 pages: letters, symbols and accents; 5 rows each).
 
     auto active_text_field = [&](std::string** out_buf, size_t* max_len) -> bool {
         if (modal == ModalKind::HARDWARE && hw_wifi_prompt) {
@@ -2342,6 +2394,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         osk_open = (st.osk_mode != "off");
         osk_row = 1;
         osk_col = 0;
+        osk_board.page = aegis::osk::LETTERS;
     };
 
     auto open_context_for_current = [&]() -> bool {
@@ -2470,36 +2523,33 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
     auto activate_select = [&]() {
         dirty = true;
+        if (modal == ModalKind::FIT_TEST) { fit_close(true); return; }
         if (main_pop.open) { main_pop.accept(); return; }  // 0.8.5: the list takes Aceptar first
+        if (!notice_retry_app.empty() && modal == ModalKind::NONE && !osk_open && std::chrono::steady_clock::now() < launch_panel_until) {
+            const std::string again = notice_retry_app;  // 0.9.0 R3: Aceptar on the "La app se cerro" notice = Reintentar
+            notice_retry_app.clear();
+            launch_panel_until = std::chrono::steady_clock::now();
+            set_toast("Reintentando...");
+            launch_app_cmd(again);
+            return;
+        }
         if (osk_open) {
             std::string* buf = nullptr;
             size_t max_len = 0;
             if (active_text_field(&buf, &max_len) && buf) {
-                int r = std::clamp(osk_row, 0, 4);
-                int c = std::clamp(osk_col, 0, kOskRows[r].count - 1);
-                std::string k = kOskRows[r].keys[c];
-                if (k == "MAY") {
-                    osk_caps = !osk_caps;
-                    return;
-                } else if (k == "Borrar") {
-                    if (!buf->empty()) buf->pop_back();
-                    return;
-                } else if (k == "Espacio") {
-                    if (buf->size() < max_len) buf->push_back(' ');
-                    return;
-                } else if (k == "Ocultar") {
+                int r = std::clamp(osk_row, 0, aegis::osk::kRows - 1);
+                int c = std::clamp(osk_col, 0, std::max(0, aegis::osk::row_count(osk_board.page, r) - 1));
+                const aegis::osk::Act act = aegis::osk::press(aegis::osk::key_at(osk_board.page, r, c), osk_board, *buf, max_len);
+                if (act == aegis::osk::Act::CLOSE) {
                     osk_open = false;
-                    return;
-                } else if (k == "Aceptar") {
-                    osk_open = false;
-                } else {
-                    std::string ins = k;
-                    if (osk_caps && ins.size() == 1 && ins[0] >= 'a' && ins[0] <= 'z') {
-                        ins[0] = char(ins[0] - 'a' + 'A');
-                    }
-                    if (buf->size() + ins.size() <= max_len) *buf += ins;
                     return;
                 }
+                if (act == aegis::osk::Act::NONE) {
+                    // a page key changed the page: keep the cursor inside the (shorter) row
+                    osk_col = std::clamp(osk_col, 0, std::max(0, aegis::osk::row_count(osk_board.page, osk_row) - 1));
+                    return;
+                }
+                osk_open = false;  // Aceptar
             } else {
                 osk_open = false;
             }
@@ -2572,60 +2622,52 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             return;
         }
         if (modal == ModalKind::SETUP_WIZARD) {
-            // First-start guide (wave 5), 5 steps: 0 language, 1 pad, 2 network, 3 screen and keyboard, 4 ready.
-            // Every step can be skipped ("Omitir"), and Back goes one step back (at step 0 it leaves the guide).
-            auto wiz_go = [&](int step) { wiz_step = std::clamp(step, 0, aegis::kWizardSteps - 1); wiz_btn = 0; };
-            if (wiz_step == 0) {
-                if (wiz_btn == 0) toggle_language();
-                else if (wiz_btn == 1) {
-                    wiz_go(1);
-                    pads_ui.refresh(pads_env);  // count the pads for step 2 (background lane)
-                } else complete_setup_wizard();
-            } else if (wiz_step == 1) {
-                if (wiz_btn == 0) {
-                    // Straight to the pad list of wave 3 (mapping wizard for a pad nobody knows). Back returns here.
-                    wiz_return = true;
-                    pads_ui.open_pad_list(pads_env);
-                    modal = ModalKind::PADS;
-                } else if (wiz_btn == 1) wiz_go(2);
-                else if (wiz_btn == 2) wiz_go(0);
-                else complete_setup_wizard();
-            } else if (wiz_step == 2) {
-                if (wiz_btn == 0) {
-                    hw_tab = 0; hw_idx = 0; hw_wifi_prompt = false; osk_open = false;
-                    wiz_return = true;
-                    modal = ModalKind::HARDWARE;
-                    set_busy_toast("Escaneando...");
-                    g_async.post(R"({"cmd":"hw_status"})", [&](const std::string& raw) {
-                        aegis::DaemonStatus ns = aegis::parse_daemon_status(raw);
-                        if (ns.connected) {
-                            if (!ns.games_present) ns.games = std::move(st.games);
-                            st = std::move(ns);
-                        }
-                        toast_until = std::chrono::steady_clock::now();
-                        dirty = true;
-                    });
-                } else if (wiz_btn == 1) wiz_go(3);
-                else if (wiz_btn == 2) wiz_go(1);
-                else complete_setup_wizard();
-            } else if (wiz_step == 3) {
-                if (wiz_btn == 0) {
-                    open_setting_list(0, 6, 0, true);  // 0.8.5: a list of sizes, not a turn
-                } else if (wiz_btn == 1) {
-                    open_setting_list(0, 0, 0, true);  // 0.8.5: a list of themes
-                } else if (wiz_btn == 2) {
-                    open_setting_list(1, 4, 0, true);  // 0.8.5: a list of keyboard modes
-                } else if (wiz_btn == 3) {
-                    wiz_go(4);
-                } else if (wiz_btn == 4) {
-                    wiz_go(2);
-                } else {
-                    complete_setup_wizard();  // Omitir
-                }
+            // First-start guide, 0.9.0 (A#20): 1 language, 2 screen fit, 3 network, 4 pads, 5 phone QR (wizard.hpp).
+            // One "Siguiente" per step, Back goes one step back, "Omitir" only on the last step.
+            auto wiz_go = [&](int step) {
+                wiz_step = std::clamp(step, 0, aegis::wiz::kSteps - 1);
+                wiz_btn = 0;
+                if (aegis::wiz::kind_of(wiz_step) == aegis::wiz::Kind::PADS) pads_ui.refresh(pads_env);  // count the pads for the pads step
+            };
+            const aegis::wiz::Act wact = aegis::wiz::act_of(wiz_step, wiz_btn);
+            if (wact == aegis::wiz::Act::NEXT) {
+                wiz_go(aegis::wiz::next_step(wiz_step));
+            } else if (wact == aegis::wiz::Act::BACK) {
+                wiz_go(aegis::wiz::prev_step(wiz_step));
+            } else if (wact == aegis::wiz::Act::FINISH || wact == aegis::wiz::Act::SKIP) {
+                complete_setup_wizard();
             } else {
-                if (wiz_btn == 0) complete_setup_wizard();
-                else if (wiz_btn == 1) wiz_go(3);
-                else complete_setup_wizard();  // Omitir
+                switch (aegis::wiz::kind_of(wiz_step)) {
+                    case aegis::wiz::Kind::LANG:
+                        toggle_language();
+                        break;
+                    case aegis::wiz::Kind::FIT:
+                        fit_open(true);  // the test screen; Aceptar or Atras comes back here
+                        break;
+                    case aegis::wiz::Kind::NET:
+                        hw_tab = 0; hw_idx = 0; hw_wifi_prompt = false; osk_open = false;
+                        wiz_return = true;
+                        modal = ModalKind::HARDWARE;
+                        set_busy_toast("Escaneando...");
+                        g_async.post(R"({"cmd":"hw_status"})", [&](const std::string& raw) {
+                            aegis::DaemonStatus ns = aegis::parse_daemon_status(raw);
+                            if (ns.connected) {
+                                if (!ns.games_present) ns.games = std::move(st.games);
+                                st = std::move(ns);
+                            }
+                            toast_until = std::chrono::steady_clock::now();
+                            dirty = true;
+                        });
+                        break;
+                    case aegis::wiz::Kind::PADS:
+                        // Straight to the pad list of wave 3 (mapping wizard for a pad nobody knows). Back returns here.
+                        wiz_return = true;
+                        pads_ui.open_pad_list(pads_env);
+                        modal = ModalKind::PADS;
+                        break;
+                    default:
+                        break;
+                }
             }
             return;
         }        if (modal == ModalKind::CONTEXT_MENU) {
@@ -2699,10 +2741,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         if (modal == ModalKind::SETTINGS) {
             if (set_focus == 0) {
                 set_focus = 1;
-                settings_idx = 0;
+                settings_idx = aegis::smenu::first_visible(set_cat, install_row.hidden());
             } else {
-                if (aegis::advui::settings_row_skipped(set_cat, settings_idx, install_row.hidden())) return;
-                trigger_setting_row(set_cat, settings_idx, 0, true);
+                if (aegis::smenu::skipped(set_cat, settings_idx, install_row.hidden())) return;
+                trigger_menu_row(set_cat, settings_idx, 0, true);
             }
             return;
         }
@@ -2730,6 +2772,22 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     }
                     refresh_status_async(nullptr);
                     dirty = true;
+                });
+            } else if (exp_focus == 6) {
+                // 0.9.0 R3: a disc the daemon could not classify: ask which console it is (first of the list; the next one comes after)
+                const auto unc = aegis::r3::unclassified_of(st);
+                if (unc.empty()) return;
+                std::vector<std::string> labels;
+                for (const auto& ds : aegis::r3::disc_systems()) labels.push_back(ds.label);
+                const std::string dpath = unc.front().second;
+                pick_from("Que consola es este disco?", labels, 0, [&, dpath](int i) {
+                    if (i < 0 || i >= int(aegis::r3::disc_systems().size())) return;
+                    const std::string key = aegis::r3::disc_systems()[size_t(i)].key;
+                    g_async.post("{\"cmd\":\"arcade_classify\",\"path\":\"" + json_escape(dpath) + "\",\"system\":\"" + key + "\"}", [&](const std::string&) {
+                        set_toast("Consola elegida");
+                        refresh_status_async(nullptr);
+                        dirty = true;
+                    });
                 });
             } else if (exp_focus == 4) {
                 if (st.arcade_scraping) {  // pressed again while searching: cancel
@@ -2787,6 +2845,21 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
         if (modal == ModalKind::CUSTOMIZE) {
             if (cust_stage == 1) {
+                if (cust_mode == 3 || cust_mode == 4) {  // 0.9.0 R3: Jellyfin / Plex
+                    const std::string addr = aegis::r3::clean_server_address(cust_url);
+                    if (addr.empty()) { set_toast("Falta la direccion del servidor"); return; }
+                    set_busy_toast("Agregando servidor...");
+                    g_async.post("{\"cmd\":\"apps_add_media_server\",\"type\":\"" + std::string(cust_mode == 3 ? "jellyfin" : "plex") + "\",\"url\":\"" + json_escape(addr) + "\"}", [&](const std::string& raw) {
+                        toast_until = std::chrono::steady_clock::now();
+                        if (raw.empty() || !aegis::detail::extract_bool(raw, "ok", false)) set_toast("No se pudo agregar el servidor: " + aegis::explain_app_error(aegis::detail::extract_str(raw, "error", "")));
+                        else set_toast("Servidor agregado");
+                        refresh_status_async(nullptr);
+                        dirty = true;
+                    });
+                    cust_stage = 0;
+                    osk_open = false;
+                    return;
+                }
                 if (cust_mode == 2) {
                     set_busy_toast("Importando catalogo JSON...");
                     std::string cmd = "{\"cmd\":\"app_import_manifest\",\"url\":\"" + json_escape(cust_url) + "\"}";
@@ -2841,8 +2914,16 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 });
             } else if (custom_idx == 4) {
                 set_toast("Abre http://" + st.ip + ":8765/apps");
+            } else if (custom_idx == 5) {
+                add_streaming_cmd();  // 0.9.0 R3: same command as the tile of the apps screen
+            } else if (custom_idx == 6 || custom_idx == 7) {
+                cust_mode = custom_idx == 6 ? 3 : 4;  // Jellyfin / Plex: only the address is typed
+                cust_url.clear();
+                cust_name.clear();
+                cust_stage = 1;
+                sync_osk_prompt();
             } else {
-                int ai = custom_idx - 5;
+                int ai = custom_idx - kCustFixed;
                 if (ai >= 0 && ai < int(st.apps.size())) {
                     aegis::DaemonStatus ns = aegis::parse_daemon_status(query_unix_socket(sock_path, "{\"cmd\":\"app_toggle_hidden\",\"id\":\"" + json_escape(st.apps[ai].id) + "\"}"));
                     if (ns.connected && !ns.apps.empty()) {
@@ -3056,6 +3137,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             else if (top_focus == 1) { mode = ScreenMode::ARCADE_WHEEL; query_unix_socket(sock_path, R"({"cmd":"notify_console","system":"tv"})"); }
             else if (top_focus == 2) { mode = ScreenMode::ALL_APPS; all_apps_idx = 0; }
             else if (top_focus == 3) { modal = ModalKind::SETTINGS; set_focus = 0; settings_idx = 0; confirm_reboot = false; confirm_poweroff = false; confirm_forget = false; }
+            else if (top_focus == 4) { open_power_menu(); }  // 0.9.0 R3: Energia, same list and confirmation as in Ajustes
             top_focus = -1;
             return;
         }
@@ -3075,6 +3157,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             auto vis_apps = visible_dock_apps();
             if (stream_focus == 0 && !vis_apps.empty()) {
                 launch_app_id(st.apps[vis_apps[0]].id);
+            } else if (stream_focus == 3 && strip_idx >= 0 && strip_idx < int(home_strip_games.size())) {
+                const aegis::ArcadeGameItem& sg = home_strip_games[size_t(strip_idx)];  // 0.9.0 R3: same launch as Continuar jugando
+                query_unix_socket(sock_path, "{\"cmd\":\"arcade_launch\",\"system\":\"" + json_escape(sg.system_key) + "\",\"file\":\"" + json_escape(sg.file_name) + "\"}");
+                st = fetch_status(sock_path);
             } else if (stream_focus == 1) {
                 mode = ScreenMode::ALL_APPS;
                 all_apps_idx = 0;
@@ -3084,11 +3170,24 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         } else if (mode == ScreenMode::ARCADE_WHEEL) {
             if (wheel_btn == 2) {
                 open_rom_explorer();
+            } else if (wheel_idx >= 0 && wheel_idx < int(systems.size()) && systems[wheel_idx].key == aegis::hub::kContinue) {
+                // 0.9.0 (A#10): "Continuar jugando" starts the last game at once.
+                aegis::ArcadeGameItem lg;
+                if (aegis::hub::last_game(st.recents, st.games, &lg)) {
+                    query_unix_socket(sock_path, "{\"cmd\":\"arcade_launch\",\"system\":\"" + json_escape(lg.system_key) + "\",\"file\":\"" + json_escape(lg.file_name) + "\"}");
+                    st = fetch_status(sock_path);
+                }
             } else {
                 mode = ScreenMode::ARCADE_GAMES;
                 game_idx = 0;
                 game_scroll = 0;
                 game_focus = 0;
+                if (wheel_idx >= 0 && wheel_idx < int(systems.size()) && systems[wheel_idx].key == kSearchKey) {
+                    rom_search.clear();
+                    rom_search_active = true;  // the search row opens the keyboard at once
+                    sync_osk_prompt();
+                    game_focus = 5;
+                }
             }
         } else if (mode == ScreenMode::ARCADE_GAMES) {
             const auto& cur_sys = systems[wheel_idx];
@@ -3096,7 +3195,19 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             if (game_focus == 5) {
                 rom_search_active = !rom_search_active;
                 if (rom_search_active) sync_osk_prompt();
-                else osk_open = false;
+                else { osk_open = false; aegis::search::remember(g_search_hist, rom_search); aegis::search::save(aegis_file("ui_search.txt"), g_search_hist); }
+                return;
+            }
+            if (game_focus == 6) {  // 0.9.0 (A#12): order A-Z / Reciente / Original
+                g_order = aegis::glist::next_order(g_order);
+                game_idx = 0; game_scroll = 0;
+                set_toast(std::string("Orden: ") + aegis::glist::order_label(g_order));
+                return;
+            }
+            if (game_focus == 7) {  // 0.9.0 (A#12): filter Todos / Favoritos / Sin caratula
+                g_filter = aegis::glist::next_filter(g_filter);
+                game_idx = 0; game_scroll = 0;
+                set_toast(std::string("Filtro: ") + aegis::glist::filter_label(g_filter));
                 return;
             }
             if (game_focus == 4) {
@@ -3105,10 +3216,17 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 mode = ScreenMode::ARCADE_WHEEL;
                 return;
             }
+            if (g_list.empty() && cur_sys.key == kSearchKey && rom_search.empty() && !g_search_hist.empty() && (game_focus == 0 || game_focus == 3)) {
+                // 0.9.0 (A#14): Enter on the empty search loads one of the last 5 searches.
+                rom_search = g_search_hist[size_t(std::clamp(hist_pick, 0, int(g_search_hist.size()) - 1))];
+                game_idx = 0; game_scroll = 0;
+                return;
+            }
             if (g_list.empty()) {
                 return;
             }
             if (game_idx >= int(g_list.size())) game_idx = int(g_list.size()) - 1;
+            if (cur_sys.key == kSearchKey && !rom_search.empty()) { aegis::search::remember(g_search_hist, rom_search); aegis::search::save(aegis_file("ui_search.txt"), g_search_hist); }
             const auto& g = g_list[game_idx];
             if (game_focus == 0 || game_focus == 3) {
                 std::string cmd = "{\"cmd\":\"arcade_launch\",\"system\":\"" + json_escape(g.system_key) + "\",\"file\":\"" + json_escape(g.file_name) + "\"}";
@@ -3130,23 +3248,78 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
     };
 
+    // 0.9.0 (A#14): "/" or the pad Y: the search in ALL consoles (the virtual row "Buscar en todas las consolas").
+    auto open_global_search = [&]() {
+        dirty = true;
+        if (modal != ModalKind::NONE || st.arcade_active || st.app_active) return;
+        const int at = aegis::find_system_index(systems, kSearchKey);
+        if (at < 0) return;
+        wheel_idx = at;
+        mode = ScreenMode::ARCADE_GAMES;
+        top_focus = -1;
+        rom_search.clear();
+        rom_search_active = true;
+        hist_pick = 0;
+        game_idx = 0; game_scroll = 0; game_focus = 5;
+        sync_osk_prompt();
+    };
+
     auto handle_nav = [&](const std::string& dir) {
         dirty = true;
         if (main_pop.open) { main_pop.nav(dir); return; }  // 0.8.5: while the list is open it takes every direction
+        if (dir == "back" && !notice_retry_app.empty() && modal == ModalKind::NONE && !osk_open) {  // 0.9.0 R3: Volver closes the notice
+            notice_retry_app.clear();
+            launch_panel_until = std::chrono::steady_clock::now();
+            return;
+        }
+        if (modal == ModalKind::FIT_TEST) {
+            if (dir == "back") fit_close(false);
+            else if (dir == "left" || dir == "down") fit_pct = aegis::fit::step_pct(fit_pct, -1);
+            else if (dir == "right" || dir == "up") fit_pct = aegis::fit::step_pct(fit_pct, 1);
+            return;
+        }
         if (osk_open) {
             if (dir == "back") {
                 osk_open = false;
                 return;
             }
-            if (dir == "up") osk_row = (osk_row + 4) % 5;
-            else if (dir == "down") osk_row = (osk_row + 1) % 5;
-            else if (dir == "left") osk_col = (osk_col + kOskRows[osk_row].count - 1) % kOskRows[osk_row].count;
-            else if (dir == "right") osk_col = (osk_col + 1) % kOskRows[osk_row].count;
-            osk_col = std::clamp(osk_col, 0, kOskRows[osk_row].count - 1);
+            const int okc = std::max(1, aegis::osk::row_count(osk_board.page, osk_row));
+            if (dir == "up") osk_row = (osk_row + aegis::osk::kRows - 1) % aegis::osk::kRows;
+            else if (dir == "down") osk_row = (osk_row + 1) % aegis::osk::kRows;
+            else if (dir == "left") osk_col = (osk_col + okc - 1) % okc;
+            else if (dir == "right") osk_col = (osk_col + 1) % okc;
+            osk_col = std::clamp(osk_col, 0, std::max(1, aegis::osk::row_count(osk_board.page, osk_row)) - 1);
             return;
         }
         if (modal == ModalKind::HEALTH || modal == ModalKind::HELP) {
             if (dir == "back") modal = ModalKind::NONE;
+            return;
+        }
+        if (dir == "page_next" || dir == "page_prev") {
+            // 0.9.0 R4 (padnav.hpp): LB / RB. Ajustes = category, Conectividad = tab, other lists = a page of 5 (no wrap).
+            const bool fwd = (dir == "page_next");
+            namespace pn = aegis::padnav;
+            if (modal == ModalKind::SETTINGS) {
+                set_cat = pn::cycle(set_cat, kSettingsCatCount, fwd);
+                settings_idx = (set_focus == 1) ? aegis::smenu::first_visible(set_cat, install_row.hidden()) : 0;
+            } else if (modal == ModalKind::HARDWARE && !hw_wifi_prompt) {
+                hw_tab = pn::cycle(hw_tab, 3, fwd);
+                hw_idx = -1;
+            } else if (modal == ModalKind::ROM_EXPLORER) {
+                const bool has_up = (!exp_path.empty() && exp_path != "/");
+                const int total_rows = int(exp_entries.size()) + (has_up ? 1 : 0);
+                if (exp_focus == 0) exp_vol_idx = pn::page_move(exp_vol_idx, int(exp_vols.size()), pn::kPageRows, fwd);
+                else if (exp_focus == 1) exp_row = pn::page_move(exp_row, total_rows, pn::kPageRows, fwd);
+            } else if (modal == ModalKind::CUSTOMIZE && cust_stage == 0) {
+                custom_idx = pn::page_move(custom_idx, kCustFixed + int(st.apps.size()), pn::kPageRows, fwd);
+            } else if (modal == ModalKind::INSTALLER) {
+                install_confirm = false;
+                install_idx = pn::page_move(install_idx, int(st.install_disks.size()) + 1, pn::kPageRows, fwd);
+            } else if (modal == ModalKind::NONE && top_focus < 0 && mode == ScreenMode::ARCADE_WHEEL && wheel_btn == 0 && !systems.empty()) {
+                wheel_idx = pn::page_move(wheel_idx, int(systems.size()), pn::kPageRows, fwd);
+            } else if (modal == ModalKind::NONE && top_focus < 0 && mode == ScreenMode::ALL_APPS) {
+                all_apps_idx = pn::page_move(all_apps_idx, int(st.apps.size()) + 1, pn::kPageRows, fwd);
+            }
             return;
         }
         if (modal == ModalKind::PAD_WIZARD) {
@@ -3200,7 +3373,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             return;
         }
         if (modal == ModalKind::SETUP_WIZARD) {
-            const int max_b = aegis::wizard_button_count(wiz_step);
+            const int max_b = aegis::wiz::button_count(wiz_step);
             if (dir == "up" || dir == "left") wiz_btn = (wiz_btn + max_b - 1) % max_b;
             else if (dir == "down" || dir == "right") wiz_btn = (wiz_btn + 1) % max_b;
             else if (dir == "back") {
@@ -3226,23 +3399,22 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             return;
         }
         if (modal == ModalKind::SETTINGS) {
-            int max_r = kSettingsRowsPerCat[std::clamp(set_cat, 0, kSettingsCatCount - 1)];
-            if (aegis::advui::settings_row_skipped(set_cat, settings_idx, install_row.hidden())) settings_idx = aegis::advui::settings_step_row(set_cat, settings_idx, 1, max_r, true);
+            if (aegis::smenu::skipped(set_cat, settings_idx, install_row.hidden())) settings_idx = aegis::smenu::step_row(set_cat, settings_idx, 1, install_row.hidden());
             if (set_focus == 0) {
                 if (dir == "up") { set_cat = (set_cat + kSettingsCatCount - 1) % kSettingsCatCount; settings_idx = 0; }
                 else if (dir == "down") { set_cat = (set_cat + 1) % kSettingsCatCount; settings_idx = 0; }
-                else if (dir == "right") { set_focus = 1; settings_idx = 0; }
+                else if (dir == "right") { set_focus = 1; settings_idx = aegis::smenu::first_visible(set_cat, install_row.hidden()); }
                 else if (dir == "back") { modal = ModalKind::NONE; confirm_reboot = false; confirm_poweroff = false; confirm_forget = false; }
             } else {
                 // Rows that change with left / right (the others: left goes back to the category list).
-                bool is_horiz_row = aegis::settings_row_is_horizontal(set_cat, settings_idx);
-                if (dir == "up") settings_idx = aegis::advui::settings_step_row(set_cat, settings_idx, -1, max_r, install_row.hidden());
-                else if (dir == "down") settings_idx = aegis::advui::settings_step_row(set_cat, settings_idx, 1, max_r, install_row.hidden());
+                bool is_horiz_row = menu_row_is_horizontal(set_cat, settings_idx);
+                if (dir == "up") settings_idx = aegis::smenu::step_row(set_cat, settings_idx, -1, install_row.hidden());
+                else if (dir == "down") settings_idx = aegis::smenu::step_row(set_cat, settings_idx, 1, install_row.hidden());
                 else if (dir == "left") {
-                    if (is_horiz_row) trigger_setting_row(set_cat, settings_idx, -1, false);
+                    if (is_horiz_row) trigger_menu_row(set_cat, settings_idx, -1, false);
                     else set_focus = 0;
                 } else if (dir == "right") {
-                    if (is_horiz_row) trigger_setting_row(set_cat, settings_idx, 1, false);
+                    if (is_horiz_row) trigger_menu_row(set_cat, settings_idx, 1, false);
                 } else if (dir == "back") {
                     set_focus = 0;
                     confirm_reboot = false;
@@ -3264,11 +3436,11 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 return;
             }
             if (dir == "back") { modal = ModalKind::SETTINGS; return; }
-            int max_c = 2 + int(st.apps.size());
+            int max_c = kCustFixed + int(st.apps.size());
             if (dir == "up") custom_idx = (custom_idx + max_c - 1) % max_c;
             else if (dir == "down") custom_idx = (custom_idx + 1) % max_c;
             else if (dir == "left" || dir == "right") {
-                int ai = custom_idx - 2;
+                int ai = custom_idx - kCustFixed;
                 int dlt = (dir == "left") ? -1 : 1;
                 if (ai >= 0 && ai < int(st.apps.size()) && (ai + dlt) >= 0 && (ai + dlt) < int(st.apps.size())) {
                     std::string cmd = "{\"cmd\":\"app_reorder\",\"id\":\"" + json_escape(st.apps[ai].id) + "\",\"delta\":" + std::to_string(dlt) + "}";
@@ -3333,21 +3505,16 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 modal = ModalKind::NONE;
                 return;
             }
-            if (exp_focus >= 2 && exp_focus <= 5) {
-                // 0.8.7: buttons left to right: Destino (2), Importar BIOS (5), Importar ROMs (3), Solo caratulas (4)
-                static const int kRow[4] = {2, 5, 3, 4};
-                int at = 0;
-                for (int i = 0; i < 4; ++i) if (kRow[i] == exp_focus) at = i;
-                if (dir == "left") exp_focus = kRow[std::max(0, at - 1)];
-                else if (dir == "right") exp_focus = kRow[std::min(3, at + 1)];
-                else if (dir == "down") exp_focus = 1;
+            if (exp_focus >= 2 && exp_focus <= 6) {
+                // 0.9.0 R3: two rows. Row 1: Destino (2), Importar ROMs (3). Row 2: Importar BIOS (5), Solo caratulas (4), Elegir consola (6).
+                exp_focus = aegis::r3::explorer_move(exp_focus, dir, !aegis::r3::unclassified_of(st).empty());
             } else if (exp_focus == 0) {
                 int vn = std::max(1, int(exp_vols.size()));
-                if (dir == "up") { if (exp_vol_idx > 0) --exp_vol_idx; else exp_focus = 2; }
+                if (dir == "up") { if (exp_vol_idx > 0) --exp_vol_idx; else exp_focus = 5; }
                 else if (dir == "down") exp_vol_idx = (exp_vol_idx + 1) % vn;
                 else if (dir == "right") exp_focus = 1;
             } else {
-                if (dir == "up") { if (exp_row > 0) --exp_row; else exp_focus = 3; }
+                if (dir == "up") { if (exp_row > 0) --exp_row; else exp_focus = 4; }
                 else if (dir == "down" && total_rows > 0) exp_row = (exp_row + 1) % total_rows;
                 else if (dir == "left") exp_focus = 0;
             }
@@ -3356,7 +3523,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
         if (top_focus >= 0) {
             if (dir == "left") top_focus = std::max(0, top_focus - 1);
-            else if (dir == "right") top_focus = std::min(3, top_focus + 1);
+            else if (dir == "right") top_focus = std::min(aegis::r3::kTopFocusMax, top_focus + 1);
             else if (dir == "down" || dir == "back") top_focus = -1;
             return;
         }
@@ -3364,15 +3531,21 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         if (mode == ScreenMode::STREAMING) {
             if (stream_focus == 0) {
                 if (dir == "right") stream_focus = 1;
-                else if (dir == "down") stream_focus = 2;
+                else if (dir == "down") stream_focus = home_strip_n > 0 ? 3 : 2;
                 else if (dir == "up") top_focus = 0;
             } else if (stream_focus == 1) {
                 if (dir == "left") stream_focus = 0;
-                else if (dir == "down") stream_focus = 2;
+                else if (dir == "down") stream_focus = home_strip_n > 0 ? 3 : 2;
                 else if (dir == "up") top_focus = 0;
+            } else if (stream_focus == 3) {  // 0.9.0 R3: row 2 of Home, the recent games
+                if (home_strip_n <= 0) stream_focus = 0;
+                else if (dir == "left") strip_idx = std::max(0, strip_idx - 1);
+                else if (dir == "right") strip_idx = std::min(home_strip_n - 1, strip_idx + 1);
+                else if (dir == "up") stream_focus = 0;
+                else if (dir == "down") stream_focus = 2;
             } else if (stream_focus == 2) {
                 auto vis_apps = visible_dock_apps();
-                if (dir == "up") stream_focus = 0;
+                if (dir == "up") stream_focus = home_strip_n > 0 ? 3 : 0;
                 else if (dir == "left" && dock_idx > 0) --dock_idx;
                 else if (dir == "right" && dock_idx + 1 < int(vis_apps.size())) ++dock_idx;
                 if (dock_idx < dock_scroll) dock_scroll = dock_idx;
@@ -3406,6 +3579,22 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 mode = ScreenMode::ARCADE_WHEEL;
                 return;
             }
+            // 0.9.0 (A#12): jump 10 (L1 / R1, PgUp / PgDn) and jump by letter (L2 / R2): the pad and the keys send these words.
+            if (dir == "jump_next" || dir == "jump_prev" || dir == "letter_next" || dir == "letter_prev") {
+                if (!g_list.empty() && !rom_search_active) {
+                    std::vector<aegis::ArcadeGameItem> flat;
+                    int to = game_idx;
+                    if (dir == "jump_next") to = aegis::glist::jump_by(game_idx, 10, int(g_list.size()));
+                    else if (dir == "jump_prev") to = aegis::glist::jump_by(game_idx, -10, int(g_list.size()));
+                    else {
+                        for (size_t gi = 0; gi < g_list.size(); ++gi) flat.push_back(g_list[gi]);
+                        to = aegis::glist::jump_letter(flat, game_idx, dir == "letter_next");
+                    }
+                    game_idx = to;
+                    game_scroll = std::clamp(game_idx - max_vis / 2, 0, std::max(0, int(g_list.size()) - max_vis));
+                }
+                return;
+            }
             if (game_focus == 3) {
                 if (dir == "up") game_focus = 0;
                 else if (dir == "left" && game_idx > 0) --game_idx;
@@ -3418,10 +3607,19 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 else if (dir == "up") top_focus = 1;
             } else if (game_focus == 5) {
                 if (dir == "left") game_focus = 4;
+                else if (dir == "right") game_focus = 6;
+                else if (dir == "down") game_focus = 0;
+                else if (dir == "up") top_focus = 1;
+            } else if (game_focus == 6 || game_focus == 7) {  // the order and the filter chips
+                if (dir == "left") game_focus = game_focus - 1;
+                else if (dir == "right" && game_focus == 6) game_focus = 7;
                 else if (dir == "down") game_focus = 0;
                 else if (dir == "up") top_focus = 1;
             } else {
-                if (dir == "up") game_focus = (game_focus > 0) ? game_focus - 1 : 4;
+                const bool hist_list = g_list.empty() && systems[wheel_idx].key == kSearchKey && rom_search.empty() && !g_search_hist.empty() && game_focus == 0;
+                if (hist_list && dir == "up" && hist_pick > 0) --hist_pick;
+                else if (hist_list && dir == "down" && hist_pick + 1 < int(g_search_hist.size())) ++hist_pick;
+                else if (dir == "up") game_focus = (game_focus > 0) ? game_focus - 1 : 4;
                 else if (dir == "down") game_focus = (game_focus < 2) ? game_focus + 1 : 3;
             }
         } else if (mode == ScreenMode::ALL_APPS) {
@@ -3447,6 +3645,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             case HZ_STREAM_CTA:
                 stream_focus = hz.a;
                 return is_click;
+            case HZ_HOME_TILE:
+                stream_focus = 3;
+                strip_idx = hz.a;
+                return is_click;
             case HZ_DOCK:
                 stream_focus = 2;
                 dock_idx = hz.a;
@@ -3461,7 +3663,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 return is_click && was_active;
             }
             case HZ_GAME_BTN:
-                game_focus = hz.a;
+                if (hz.a >= 100) { hist_pick = hz.a - 100; game_focus = 0; }  // a line of the last searches
+                else game_focus = hz.a;
                 return is_click;
             case HZ_GAME_CARD:
                 game_focus = 3;
@@ -3531,6 +3734,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             case HZ_EXP_BIOS:
                 exp_focus = 5;
                 return is_click;
+            case HZ_EXP_ASSIGN:
+                exp_focus = 6;
+                return is_click;
             case HZ_CTX_ROW:
                 if (ctx_idx != hz.a) ctx_confirm_del = false;
                 ctx_idx = hz.a;
@@ -3538,6 +3744,13 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             case HZ_WIZ_BTN:
                 wiz_btn = hz.a;
                 return is_click;
+            case HZ_FIT_BTN:  // 0.9.0 (A#7): 0 = less, 1 = more, 2 = save
+                if (is_click) {
+                    if (hz.a == 0) fit_pct = aegis::fit::step_pct(fit_pct, -1);
+                    else if (hz.a == 1) fit_pct = aegis::fit::step_pct(fit_pct, 1);
+                    else fit_close(true);
+                }
+                return false;
             case HZ_PEND_BTN:
                 pend_btn = hz.a;
                 return is_click;
@@ -3608,9 +3821,34 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             }
             key_ask = aegis::keymap::Ask::NONE;
         };
+        // 0.9.0 R4: where LB / RB act on the screen that is open (the hint bar shows the same word).
+        auto pad_ctx = [&]() -> aegis::padnav::Ctx {
+            using C = aegis::padnav::Ctx;
+            if (modal == ModalKind::SETTINGS) return C::SETTINGS;
+            if (modal == ModalKind::HARDWARE) return hw_wifi_prompt ? C::NONE : C::TABS;
+            if (modal == ModalKind::ROM_EXPLORER || modal == ModalKind::INSTALLER || (modal == ModalKind::CUSTOMIZE && cust_stage == 0)) return C::LIST;
+            if (modal != ModalKind::NONE || top_focus >= 0) return C::NONE;
+            if (mode == ScreenMode::ARCADE_GAMES) return rom_search_active ? C::NONE : C::GAMES;
+            if (mode == ScreenMode::ARCADE_WHEEL || mode == ScreenMode::ALL_APPS) return C::LIST;
+            return C::NONE;
+        };
+        // 0.9.0 R4: OK is also the click. Cursor visible over something clickable: click there (and keep the cursor).
+        // Cursor hidden: accept the marked row.
+        auto ok_press = [&]() {
+            if (!(typing_active && !osk_open) && cursor_was_vis) {
+                const HitZone* hz = find_hit(cursor_x, cursor_y);
+                if (aegis::padnav::ok_action(true, hz != nullptr) == aegis::padnav::OkAct::CLICK_CURSOR) {
+                    if (focus_hit(*hz, true)) activate_select();
+                    dirty = true;
+                    return;
+                }
+            }
+            activate_select();
+        };
         auto on_pad_button = [&](int b, aegis::PadFamily fam, bool is_dpad) {
             dirty = true;
             if (!pad_in_use || active_family != fam) { pad_in_use = true; active_family = fam; }
+                mouse_last = false;
             if (ask_open()) {  // Accept = yes, any other button = no
                 if (!is_dpad) answer_ask(b == st.pad_accept, "pad");
                 return;
@@ -3624,13 +3862,28 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 modal = ModalKind::NONE;  // reading screens: any button closes them
                 return;
             }
+            if (b != st.pad_accept) cur_rule.on_nav();  // 0.9.0 R4: any navigation press hides the virtual cursor; OK (A) does not
             if (is_dpad) {
-                handle_nav(b == SDL_CONTROLLER_BUTTON_DPAD_UP ? "up" : b == SDL_CONTROLLER_BUTTON_DPAD_DOWN ? "down" :
-                           b == SDL_CONTROLLER_BUTTON_DPAD_LEFT ? "left" : "right");
+                const long long dms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_ts).count();
+                const int dd = b == SDL_CONTROLLER_BUTTON_DPAD_UP ? 0 : b == SDL_CONTROLLER_BUTTON_DPAD_DOWN ? 1 :
+                               b == SDL_CONTROLLER_BUTTON_DPAD_LEFT ? 2 : 3;
+                handle_nav(dpad_rep.press(dd, dms));  // moves now; dpad_rep.tick() repeats while held
             } else if (b == st.pad_accept) {
-                activate_select();
+                ok_press();
             } else if (b == st.pad_back) {
                 handle_nav("back");
+            } else if (modal == ModalKind::NONE && top_focus < 0 && mode == ScreenMode::ARCADE_GAMES && !osk_open && !rom_search_active &&
+                       (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) && b != st.pad_mode && b != st.pad_menu) {
+                handle_nav(b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER ? "jump_next" : "jump_prev");  // 0.9.0 (A#12): L1 / R1 = jump 10
+            } else if ((b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) && b != st.pad_mode && b != st.pad_menu && !osk_open) {
+                const std::string pw = aegis::padnav::shoulder_word(pad_ctx(), b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);  // 0.9.0 R4: LB / RB = page or tab
+                if (!pw.empty()) handle_nav(pw);
+            } else if (b == SDL_CONTROLLER_BUTTON_BACK && fam != aegis::PadFamily::GENERIC && b != st.pad_mode && b != st.pad_menu &&
+                       !st.arcade_active && !st.app_active && !osk_open && (modal == ModalKind::NONE || modal == ModalKind::QUICK_DOCK)) {
+                // 0.9.0 R4-b: only from the plain screens, so closing Help never loses a category, folder, disk or wizard step
+                modal = ModalKind::HELP;  // 0.9.0 R4: Select = Help, from every screen
+            } else if (b == st.pad_mode && modal == ModalKind::NONE && (mode == ScreenMode::ARCADE_WHEEL || mode == ScreenMode::ARCADE_GAMES) && !osk_open && !rom_search_active) {
+                open_global_search();  // 0.9.0 (A#14): in Arcade the mode button (Y) opens the search; Back goes to Streaming
             } else if (b == st.pad_mode) {
                 mode = (mode == ScreenMode::STREAMING) ? ScreenMode::ARCADE_WHEEL : ScreenMode::STREAMING;
             } else if (b == st.pad_menu || (!st.pad_custom && fam == aegis::PadFamily::GENERIC && b == 7)) {
@@ -3651,10 +3904,16 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             std::string d = stick.axis(axis, value, ms);
             if (!d.empty()) {
                 if (!pad_in_use || active_family != fam) { pad_in_use = true; active_family = fam; }
+                mouse_last = false;
                 dirty = true;
+                cur_rule.on_nav();  // 0.9.0 R4
                 handle_nav(d);
             }
         };
+        if (modal == ModalKind::SETUP_WIZARD && wiz_step == 0 && !fit_asked_first && aegis::wiz::opens_fit_first(st.setup_done, st.ui_overscan > 0)) {
+            fit_asked_first = true;  // 0.9.0 (A#7): the first start opens the screen test before anything else
+            fit_open(true);
+        }
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             {
@@ -3701,6 +3960,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 cursor_y = std::clamp(ev.motion.y, 0, std::max(0, height - 1));
                 cursor_ever_moved = true;
                 last_cursor_ts = std::chrono::steady_clock::now();
+                cur_rule.on_move();  // 0.9.0 R4: only a real move (mouse, touchpad, gyro) brings the cursor back
+                if (!mouse_last) { mouse_last = true; pad_in_use = false; }  // 0.9.0 (A#8): the bar follows the last device
                 if (const HitZone* hz = find_hit(cursor_x, cursor_y)) {
                     focus_hit(*hz, false);
                 }
@@ -3710,6 +3971,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 cursor_y = std::clamp(ev.button.y, 0, std::max(0, height - 1));
                 cursor_ever_moved = true;
                 last_cursor_ts = std::chrono::steady_clock::now();
+                mouse_last = true; pad_in_use = false;
                 dirty = true;
                 if (ask_open()) {  // a click answers the question: left = yes, right = no
                     answer_ask(ev.button.button == SDL_BUTTON_LEFT, "mouse");
@@ -3745,16 +4007,42 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 } else if (hw_wifi_psk.size() < 63) {
                     hw_wifi_psk += ev.text.text;
                 }
+            } else if (ev.type == SDL_TEXTINPUT && !typing_active && modal == ModalKind::NONE && (mode == ScreenMode::ARCADE_WHEEL || mode == ScreenMode::ARCADE_GAMES) &&
+                       std::string(ev.text.text) == "/") {
+                open_global_search();  // 0.9.0 (A#14): "/" on any keyboard layout
             } else if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
-                if (pad_in_use) { pad_in_use = false; dirty = true; }
+                if (pad_in_use || mouse_last || !kbd_seen) { dirty = true; }
+                pad_in_use = false; mouse_last = false; kbd_seen = true;
                 // 0.8.1: the keyboard map (keymap.hpp, list in docs/GUIA.md). Key::NONE keeps the old chain below.
                 namespace km = aegis::keymap;
                 const SDL_Keymod km_mods = SDL_Keymod(ev.key.keysym.mod);
                 const km::Key kk = km::map_key(int(k), ((km_mods & KMOD_SHIFT) ? km::MOD_SHIFT : 0) | ((km_mods & KMOD_CTRL) ? km::MOD_CTRL : 0) |
                                                        ((km_mods & KMOD_ALT) ? km::MOD_ALT : 0), typing_active);
                 bool km_done = true;
-                if (ask_open()) {
+                // 0.9.0 R4: every navigation key hides the virtual cursor; Enter / Space (OK) and typing do not.
+                if (kk != km::Key::ACCEPT && kk != km::Key::VOL_UP && kk != km::Key::VOL_DOWN && kk != km::Key::VOL_MUTE && kk != km::Key::POWER &&
+                    (kk != km::Key::NONE || !typing_active)) cur_rule.on_nav();
+                if (typing_active && aegis::padnav::is_paste(int(k), ((km_mods & KMOD_SHIFT) ? aegis::padnav::MOD_SHIFT : 0) | ((km_mods & KMOD_CTRL) ? aegis::padnav::MOD_CTRL : 0))) {
+                    // 0.9.0 R4: Ctrl+V / Shift+Insert paste into the open text field (search, Wi-Fi, URL, name)
+                    std::string* pbuf = nullptr;
+                    size_t pmax = 0;
+                    if (active_text_field(&pbuf, &pmax) && pbuf) {
+                        char* clip = SDL_GetClipboardText();
+                        const bool is_psk = (modal == ModalKind::HARDWARE && !(hw_hidden && hw_hidden_stage == 1));  // a Wi-Fi password keeps its spaces
+                        const std::string add = aegis::padnav::paste_text(clip ? clip : "", pbuf->size(), pmax, !is_psk);
+                        const bool clip_had_text = !aegis::padnav::paste_text(clip ? clip : "", 0, pmax, !is_psk).empty();
+                        if (clip) SDL_free(clip);
+                        if (!add.empty()) {
+                            *pbuf += add;
+                            if (pbuf == &rom_search) { game_idx = 0; game_scroll = 0; }
+                        } else {
+                            // 0.9.0 R4-b: say the true reason (the clipboard has text but the field has no room left)
+                            set_toast((clip_had_text) ? "El campo esta lleno" : "No hay texto para pegar");
+                        }
+                    }
+                    dirty = true;
+                } else if (ask_open()) {
                     // 0.8.2: a key the map does not know (NONE) does not answer. The power button also reaches X
                     // as a key that SDL may not name (no SDLK_POWER): in 0.8.1 that closed the question as "No".
                     const bool power_scan = ev.key.keysym.scancode == SDL_SCANCODE_POWER;
@@ -3790,13 +4078,15 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 } else if (kk == km::Key::FOCUS_NEXT || kk == km::Key::FOCUS_PREV) {
                     const bool nxt = kk == km::Key::FOCUS_NEXT;
                     handle_nav(modal == ModalKind::NONE ? (nxt ? "right" : "left") : (nxt ? "down" : "up"));
+                } else if ((kk == km::Key::PAGE_UP || kk == km::Key::PAGE_DOWN) && modal == ModalKind::NONE && mode == ScreenMode::ARCADE_GAMES && !osk_open && !rom_search_active) {
+                    handle_nav(kk == km::Key::PAGE_DOWN ? "jump_next" : "jump_prev");  // 0.9.0 (A#12): jump 10 games
                 } else if (kk == km::Key::PAGE_UP || kk == km::Key::PAGE_DOWN) {
                     for (int i = 0; i < 5; ++i) handle_nav(kk == km::Key::PAGE_DOWN ? "down" : "up");
                 } else if ((kk == km::Key::FIRST || kk == km::Key::LAST) && modal == ModalKind::SETTINGS && set_focus == 1) {
-                    const int n = kSettingsRowsPerCat[std::clamp(set_cat, 0, kSettingsCatCount - 1)];
+                    const int n = aegis::smenu::row_count(set_cat);
                     settings_idx = (kk == km::Key::FIRST) ? 0 : n - 1;
-                    if (aegis::advui::settings_row_skipped(set_cat, settings_idx, install_row.hidden()))
-                        settings_idx = aegis::advui::settings_step_row(set_cat, settings_idx, 1, n, true);
+                    if (aegis::smenu::skipped(set_cat, settings_idx, install_row.hidden()))
+                        settings_idx = aegis::smenu::step_row(set_cat, settings_idx, (kk == km::Key::FIRST) ? 1 : -1, install_row.hidden());
                     dirty = true;
                 } else {
                     // shortcut: Inicio / Fin only jump in Ajustes; the other lists wrap around and have no index here.
@@ -3825,18 +4115,24 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     osk_row = 1; osk_col = 0;
                 } else if (k == SDLK_F12) {
                     running = false;
+                } else if (!typing_active && modal == ModalKind::NONE && mode == ScreenMode::ARCADE_GAMES && !osk_open &&
+                           (k == SDLK_LEFTBRACKET || k == SDLK_RIGHTBRACKET)) {
+                    handle_nav(k == SDLK_RIGHTBRACKET ? "letter_next" : "letter_prev");  // 0.9.0 (A#12): jump by letter
+                } else if (!typing_active && modal == ModalKind::NONE && mode == ScreenMode::ARCADE_GAMES && (k == SDLK_F3 || k == SDLK_F4)) {
+                    game_focus = (k == SDLK_F3) ? 6 : 7;  // 0.9.0 (A#12): F3 = order, F4 = filter
+                    activate_select();
                 } else if (k == SDLK_LEFT || (!typing_active && k == SDLK_a)) handle_nav("left");
                 else if (k == SDLK_RIGHT || (!typing_active && k == SDLK_d)) handle_nav("right");
                 else if (k == SDLK_UP || (!typing_active && k == SDLK_w)) handle_nav("up");
                 else if (k == SDLK_DOWN || (!typing_active && k == SDLK_x)) handle_nav("down");
-                else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || (!typing_active && k == SDLK_SPACE)) activate_select();
+                else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || (!typing_active && k == SDLK_SPACE)) ok_press();  // 0.9.0 R4: OK is also the click when the cursor is visible
                 else if (k == SDLK_ESCAPE || (!typing_active && k == SDLK_BACKSPACE)) handle_nav("back");
                 else if (k == SDLK_TAB && !typing_active) {
                     dirty = true;
                     modal = ModalKind::NONE;
                     mode = (mode == ScreenMode::STREAMING) ? ScreenMode::ARCADE_WHEEL : ScreenMode::STREAMING;
                 } else if (k == SDLK_DELETE && modal == ModalKind::CUSTOMIZE && cust_stage == 0) {
-                    int ai = custom_idx - 2;
+                    int ai = custom_idx - kCustFixed;
                     if (ai >= 0 && ai < int(st.apps.size()) && st.apps[ai].custom) {
                         query_unix_socket(sock_path, "{\"cmd\":\"app_remove_custom\",\"id\":\"" + json_escape(st.apps[ai].id) + "\"}");
                         st = fetch_status(sock_path);
@@ -3861,6 +4157,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     modal = (modal == ModalKind::QUICK_DOCK) ? ModalKind::NONE : ModalKind::QUICK_DOCK;
                     quick_idx = 0;
                 }
+            } else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                dpad_rep.clear();  // 0.9.0 R4-b: a release that happens while another window has the focus never arrives
             } else if (ev.type == SDL_JOYDEVICEADDED) {
                 // Pads plugged in after the start (USB, Bluetooth) work at once.
                 int di = ev.jdevice.which;
@@ -3879,12 +4177,32 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 if (gc) SDL_GameControllerClose(gc);
                 else if (js) SDL_JoystickClose(js);
                 stick = aegis::StickNav{};
+                dpad_rep.clear();
                 dirty = true;
             } else if (ev.type == SDL_CONTROLLERBUTTONDOWN) {
                 SDL_GameController* gc = SDL_GameControllerFromInstanceID(ev.cbutton.which);
                 bool dp = ev.cbutton.button >= SDL_CONTROLLER_BUTTON_DPAD_UP && ev.cbutton.button <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
                 on_pad_button(ev.cbutton.button, gc ? pad_family_of(gc) : aegis::PadFamily::XBOX, dp);
+            } else if (ev.type == SDL_CONTROLLERBUTTONUP) {
+                if (ev.cbutton.button >= SDL_CONTROLLER_BUTTON_DPAD_UP && ev.cbutton.button <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
+                    const int dd = ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP ? 0 : ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN ? 1 :
+                                   ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT ? 2 : 3;
+                    dpad_rep.release(dd, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_ts).count());
+                }
             } else if (ev.type == SDL_CONTROLLERAXISMOTION) {
+                if ((ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) && modal == ModalKind::NONE &&
+                    mode == ScreenMode::ARCADE_GAMES && !osk_open && !rom_search_active) {
+                    // 0.9.0 (A#12): L2 / R2 = jump by letter. One jump per pull (it re-arms when the trigger is released).
+                    const bool left_t = ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT;
+                    bool& armed = left_t ? trig_l_armed : trig_r_armed;
+                    if (ev.caxis.value > 16000 && armed) {
+                        armed = false;
+                        pad_in_use = true; mouse_last = false;
+                        handle_nav(left_t ? "letter_prev" : "letter_next");
+                    } else if (ev.caxis.value < 6000) {
+                        armed = true;
+                    }
+                }
                 if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX || ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
                     SDL_GameController* gc = SDL_GameControllerFromInstanceID(ev.caxis.which);
                     on_pad_stick(ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX ? 0 : 1, ev.caxis.value, gc ? pad_family_of(gc) : aegis::PadFamily::XBOX);
@@ -3910,10 +4228,11 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     dirty = true;
                     pad_in_use = true;
                     active_family = aegis::PadFamily::GENERIC;
-                    if (ev.jhat.value & SDL_HAT_UP) handle_nav("up");
-                    else if (ev.jhat.value & SDL_HAT_DOWN) handle_nav("down");
-                    else if (ev.jhat.value & SDL_HAT_LEFT) handle_nav("left");
-                    else if (ev.jhat.value & SDL_HAT_RIGHT) handle_nav("right");
+                    mouse_last = false;
+                    // 0.9.0 R4: padnav maps SDL_HAT_UP / RIGHT / DOWN / LEFT (1, 2, 4, 8) and repeats while held
+                    if (ev.jhat.value != 0) cur_rule.on_nav();
+                    const std::string hd = dpad_rep.hat(ev.jhat.value, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_ts).count());
+                    if (!hd.empty()) handle_nav(hd);
                 }
             }
         }
@@ -3923,6 +4242,25 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             // Stick held down: repeat the arrow. Pad wizard: give up after 20 s without a press.
             long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - start_ts).count();
             std::string rd = stick.repeat(ms);
+            if (dpad_rep.cur >= 0) {
+                // 0.9.0 R4-b: never trust the "button up" event alone. Stop when a screen that ignores the d-pad is open, a game
+                // or app runs, or the real button (controller) / hat (raw joystick) is no longer pressed on any pad.
+                bool still_held = false;
+                const int want_btn = dpad_rep.cur == 0 ? SDL_CONTROLLER_BUTTON_DPAD_UP : dpad_rep.cur == 1 ? SDL_CONTROLLER_BUTTON_DPAD_DOWN :
+                                     dpad_rep.cur == 2 ? SDL_CONTROLLER_BUTTON_DPAD_LEFT : SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
+                const int want_hat = dpad_rep.cur == 0 ? SDL_HAT_UP : dpad_rep.cur == 1 ? SDL_HAT_DOWN : dpad_rep.cur == 2 ? SDL_HAT_LEFT : SDL_HAT_RIGHT;
+                for (int pi = 0, pn = SDL_NumJoysticks(); pi < pn && !still_held; ++pi) {
+                    const SDL_JoystickID jid = SDL_JoystickGetDeviceInstanceID(pi);
+                    if (SDL_GameController* pgc = SDL_GameControllerFromInstanceID(jid)) {
+                        still_held = SDL_GameControllerGetButton(pgc, SDL_GameControllerButton(want_btn)) != 0;
+                    } else if (SDL_Joystick* pjs = SDL_JoystickFromInstanceID(jid)) {
+                        still_held = SDL_JoystickNumHats(pjs) > 0 && (SDL_JoystickGetHat(pjs, 0) & want_hat) != 0;
+                    }
+                }
+                if (!still_held || modal == ModalKind::PAD_WIZARD || (modal == ModalKind::PADS && pads_ui.capturing()) || st.arcade_active || st.app_active)
+                    dpad_rep.clear();
+            }
+            if (rd.empty()) rd = dpad_rep.tick(ms);  // 0.9.0 R4: held d-pad button or hat
             if (!rd.empty() && modal != ModalKind::PAD_WIZARD && !(modal == ModalKind::PADS && pads_ui.capturing())) { dirty = true; handle_nav(rd); }
             if (modal == ModalKind::PADS && pads_ui.capturing()) {
                 pads_ui.tick(ms, pads_env);  // time limits of the mapping steps
@@ -3969,7 +4307,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
         for (const auto& re : polled_evs) {
             dirty = true;
-            if (re.type == "mode") {
+            if (re.type == "cursor") {
+                if (re.value == "hide") cur_rule.on_nav();  // 0.9.0 R4: the phone pressed a navigation button or stopped the gyro
+            } else if (re.type == "mode") {
                 modal = ModalKind::NONE;
                 top_focus = -1;
                 if (re.value == "arcade") mode = ScreenMode::ARCADE_WHEEL;
@@ -4072,7 +4412,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             }
             st = std::move(next_st);
             sync_live_appearance();
-            systems = build_systems(st.games);
+            rebuild_systems();
             UiExtra ux;
             ux.install_hidden = install_row.hidden();
             ux.cursor_vis = cursor_was_vis;
@@ -4116,7 +4456,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 }
                 dirty = true;
             }
-        } else if (modal == ModalKind::SETTINGS && set_cat == 1 && now - disp_poll_at >= std::chrono::seconds(3)) {
+        } else if (modal == ModalKind::SETTINGS && set_cat == 0 && now - disp_poll_at >= std::chrono::seconds(3)) {
             std::string before = disp.layout + std::to_string(display_connected_count());
             refresh_display();
             if (before != disp.layout + std::to_string(display_connected_count())) dirty = true;
@@ -4197,9 +4537,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             dirty = true;
         }
 
-        bool cursor_vis = aegis::keymap::cursor_visible(st.cursor_mode, cursor_ever_moved,
-            std::chrono::duration_cast<std::chrono::milliseconds>(now - last_cursor_ts).count(),
-            shut_scr.on() || power_key.showing || key_ask != aegis::keymap::Ask::NONE || power_cd.active);
+        const bool cursor_confirm = shut_scr.on() || power_key.showing || key_ask != aegis::keymap::Ask::NONE || power_cd.active;
+        // 0.9.0 R4: a navigation press (pad, keys, or the phone: event cursor/hide) hides the cursor, also in "Siempre visible"
+        bool cursor_vis = cur_rule.visible(aegis::keymap::cursor_visible(st.cursor_mode, cursor_ever_moved,
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - last_cursor_ts).count(), false), cursor_confirm);
         // 0.8.1: the power key question (aegisd power_key) and the fixed "Apagando..." screen.
         {
             const long long pk_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - start_ts).count();
@@ -4220,7 +4561,23 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             cursor_was_vis = cursor_vis;
             dirty = true;
         }
+        // 0.9.0 R4-c M-3: tell aegisd when the cursor is shown or hidden (on change, and again after a reconnect), so the
+        // phone's OK sends a click only while the cursor is really drawn.
+        {
+            static bool cs_known = false, cs_sent = false;
+            static std::chrono::steady_clock::time_point cs_at{};
+            if (!st.connected) {
+                cs_known = false;
+            } else if (!cs_known || cs_sent != cursor_vis || now - cs_at > std::chrono::seconds(20)) {  // R5 B-3: also every 20 s
+                cs_known = true;
+                cs_sent = cursor_vis;
+                cs_at = now;
+                g_async.post(std::string("{\"cmd\":\"cursor_state\",\"visible\":") + (cursor_vis ? "true}" : "false}"),
+                             [](const std::string&) {});
+            }
+        }
         if (aegis::launch_error_due(st, launch_seen_seq, launch_seq_inited)) {
+            notice_retry_app.clear();
             launch_panel_title = st.launch_title.empty() ? "No se pudo abrir el juego" : st.launch_title;
             launch_panel_msg = st.launch_msg;
             launch_panel_todo = st.launch_todo;
@@ -4228,9 +4585,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         }
         // A web app whose browser closed by itself: the daemon says so with a title, what happened and what to do.
         if (aegis::app_launch_error_due(st, app_err_seen_seq, app_err_inited)) {
-            aegis::app_err_text(st, launch_panel_title, launch_panel_msg);
-            launch_panel_todo.clear();
-            launch_panel_until = now + std::chrono::seconds(12);
+            aegis::app_err_text(st, launch_panel_title, launch_panel_msg);  // app_closed, widevine_missing, hdmi_720p_failed: the daemon writes the texts
+            notice_retry_app = aegis::r3::notice_has_retry(st) ? st.app_err_app_id : std::string();
+            launch_panel_todo = notice_retry_app.empty() ? std::string() : std::string("Aceptar: Reintentar  |  Volver: cerrar");
+            launch_panel_until = now + std::chrono::seconds(aegis::r3::notice_seconds(st));
             last_app_name.clear();
             dirty = true;
         }
@@ -4328,8 +4686,19 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         if (!dirty) {
             // Idle: sleep until a real event (pad, key, mouse, daemon answer) or at most 50 ms, which keeps the
             // clock, toast and cursor timers on time. The event is put back so the normal loop handles it.
+            // B P2-1: nothing changed, so wait for the next real timer (clock minute, toast, launch panel, console
+            // background) with a 250 ms ceiling, not a fixed 50 ms (20 wakes a second for nothing).
+            auto left_ms = [&](std::chrono::steady_clock::time_point t) {
+                return int(std::chrono::duration_cast<std::chrono::milliseconds>(t - std::chrono::steady_clock::now()).count());
+            };
+            int wait_ms = 250;
+            wait_ms = std::min(wait_ms, std::max(1, (60 - tm_now.tm_sec) * 1000));
+            if (toast_vis) wait_ms = std::min(wait_ms, std::max(1, left_ms(toast_until)));
+            if (launch_vis) wait_ms = std::min(wait_ms, std::max(1, left_ms(launch_panel_until)));
+            if (sys_bg_shown != sys_bg_wanted) wait_ms = std::min(wait_ms, std::max(1, left_ms(sys_bg_since + std::chrono::milliseconds(300))));
+            if (!stick.dir.empty()) wait_ms = 10;
             SDL_Event wake_ev;
-            if (SDL_WaitEventTimeout(&wake_ev, stick.dir.empty() ? 50 : 10) && wake_ev.type != SDL_USEREVENT) SDL_PushEvent(&wake_ev);
+            if (SDL_WaitEventTimeout(&wake_ev, wait_ms) && wake_ev.type != SDL_USEREVENT) SDL_PushEvent(&wake_ev);
             continue;
         }
         dirty = false;
@@ -4338,6 +4707,11 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
         // LAYER 0: Atmospheric Backdrop
         bool in_arcade = (mode == ScreenMode::ARCADE_WHEEL || mode == ScreenMode::ARCADE_GAMES);
+        {   // 0.9.0 (A#11): remember the last section (written only when it changes)
+            static std::string saved_section;
+            const std::string cur_section = in_arcade ? "arcade" : "streaming";
+            if (cur_section != saved_section) { saved_section = cur_section; aegis::hub::save_section(aegis_file("ui_home.txt"), cur_section); }
+        }
         SDL_Texture* cur_bg = in_arcade ? bg_arcade_tex : bg_stream_tex;
         if (in_arcade && st.bg_per_system && !sys_bg_shown.empty()) {
             if (SDL_Texture* sb = system_backdrop(sys_bg_shown)) cur_bg = sb;
@@ -4385,10 +4759,28 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         aegis::blit_text(ren, f_small, "Arcade", ar_tex == pill_blue_tex ? aegis::text_on(pal.arcade) : aegis::TEXT, 0, 0, true, r_arcade);
 
         // Right status pill + Apps (3x3 vector grid) + Settings (3-slider vector)
-        SDL_Rect r_gear{width - m.margin - m.pill_h, m.top_y, m.pill_h, m.pill_h};
-        SDL_Rect r_apps{r_gear.x - px(8) - m.pill_h, m.top_y, m.pill_h, m.pill_h};
+        const aegis::r3::TopBtns tb = aegis::r3::top_buttons(width, m.margin, m.top_y, m.pill_h, px(8));  // 0.9.0 R3: Energia at the right edge
+        SDL_Rect r_power{tb.power.x, tb.power.y, tb.power.w, tb.power.h};
+        SDL_Rect r_gear{tb.gear.x, tb.gear.y, tb.gear.w, tb.gear.h};
+        SDL_Rect r_apps{tb.apps.x, tb.apps.y, tb.apps.w, tb.apps.h};
         hit_zones.push_back({r_apps, HZ_TOP, 2});
         hit_zones.push_back({r_gear, HZ_TOP, 3});
+        hit_zones.push_back({r_power, HZ_TOP, 4});
+        SDL_RenderCopy(ren, top_focus == 4 ? icon_btn_focus : icon_btn_tex, nullptr, &r_power);
+        {  // power symbol: an open ring with a bar in the gap
+            SDL_SetRenderDrawColor(ren, 241, 245, 249, 255);
+            const int pcx = r_power.x + r_power.w / 2, pcy = r_power.y + r_power.h / 2 + px(1), pr = std::max(5, r_power.h / 4);
+            for (int th = 0; th < 2; ++th) {
+                SDL_Point pts[25];
+                for (int i = 0; i <= 24; ++i) {
+                    const double a = (-60.0 + 300.0 * i / 24.0 - 90.0) * 3.14159265358979 / 180.0;
+                    pts[i] = SDL_Point{pcx + int(std::lround((pr - th) * std::cos(a))), pcy + int(std::lround((pr - th) * std::sin(a)))};
+                }
+                SDL_RenderDrawLines(ren, pts, 25);
+            }
+            SDL_Rect bar{pcx - std::max(1, px(1)), pcy - pr - px(3), std::max(2, px(2)), pr + px(2)};
+            SDL_RenderFillRect(ren, &bar);
+        }
         SDL_RenderCopy(ren, top_focus == 2 ? icon_btn_focus : icon_btn_tex, nullptr, &r_apps);
         SDL_RenderCopy(ren, top_focus == 3 ? icon_btn_focus : icon_btn_tex, nullptr, &r_gear);
         SDL_SetRenderDrawColor(ren, 241, 245, 249, 255);
@@ -4430,7 +4822,8 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             if (dock_idx >= int(vis_apps.size())) dock_idx = std::max(0, int(vis_apps.size()) - 1);
             int hero_x = m.margin;
             int hero_y = m.content_y + px(18);
-            int hero_max_w = st.show_qr_home ? (width - m.margin * 2 - m.qr_card_w - px(28)) : (width - m.margin * 2);
+            const bool show_apk_qr = aegis::hub::show_apk_qr_home(st.show_qr_home, st.paired_phones);  // 0.9.0 (E6): only while no phone is paired
+            int hero_max_w = show_apk_qr ? (width - m.margin * 2 - m.qr_card_w - px(28)) : (width - m.margin * 2);
 
             // Badge
             SDL_Rect bpill{hero_x, hero_y, px(120), px(26)};
@@ -4452,7 +4845,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             aegis::blit_text(ren, f_small, "Todas las Apps", aegis::TEXT, 0, 0, true, r_cta2);
 
             // Companion QR Card (Right)
-            if (st.show_qr_home) {
+            if (show_apk_qr) {
                 SDL_Rect qr_card{width - m.margin - m.qr_card_w, m.content_y + px(6), m.qr_card_w, m.qr_card_h};
                 SDL_RenderCopy(ren, qr_card_tex, nullptr, &qr_card);
                 // 0.8.7: the card says "Control Remoto APK": its QR opens the APK file itself when the TV has it
@@ -4467,6 +4860,31 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 char pin_line[64];
                 std::snprintf(pin_line, sizeof(pin_line), "http://%s:8765  |  PIN %s", st.ip.c_str(), st.pin.c_str());
                 aegis::blit_text(ren, f_tiny, pin_line, pal.arcade, 0, 0, true, SDL_Rect{qr_card.x, qr_card.y + m.qr_card_h - px(32), qr_card.w, px(22)});
+            }
+
+            // 0.9.0 R3 row 2 of 3: Continuar jugando = the recent games, between the hero buttons and the dock. No room (small screens) = no row.
+            home_strip_n = 0;
+            home_strip_games.clear();
+            if (st.recents.size() > 0 && !st.arcade_active) {
+                const int strip_y0 = hero_y + px(136) + cta_h;
+                const aegis::r3::Strip strp = aegis::r3::continue_strip(m.margin, strip_y0, m.dock_y, hero_max_w, px(12), px(22), px(210), px(52), px(78), 5);
+                const auto sgames = aegis::r3::strip_games(st.recents, st.games, strp.tiles.size());
+                const size_t shown = std::min(sgames.size(), strp.tiles.size());
+                if (shown > 0) {
+                    home_strip_n = int(shown);
+                    home_strip_games.assign(sgames.begin(), sgames.begin() + std::ptrdiff_t(shown));
+                    strip_idx = std::clamp(strip_idx, 0, home_strip_n - 1);
+                    aegis::blit_text(ren, f_tiny, "Continuar jugando", aegis::MUTED, strp.area.x, strp.area.y);
+                    for (size_t si = 0; si < shown; ++si) {
+                        const aegis::r3::Box& tb2 = strp.tiles[si];
+                        SDL_Rect tr2{tb2.x, tb2.y, tb2.w, tb2.h};
+                        const bool sel2 = (top_focus < 0 && stream_focus == 3 && strip_idx == int(si));
+                        aegis::blit_rounded_box(ren, tr2, px(10), sel2 ? Color{42, 48, 59, 240} : pal.pill_bg, sel2 ? pal.arcade : pal.border, sel2 ? 2 : 1, false);
+                        hit_zones.push_back({tr2, HZ_HOME_TILE, int(si)});
+                        aegis::blit_text(ren, f_small, home_strip_games[si].title, aegis::TEXT, tr2.x + px(12), tr2.y + px(8), false, {}, tr2.w - px(24));
+                        aegis::blit_text(ren, f_tiny, home_strip_games[si].system_label, aegis::MUTED, tr2.x + px(12), tr2.y + px(32), false, {}, tr2.w - px(24));
+                    }
+                }
             }
 
             // Bottom Glass App Dock (Unclipped)
@@ -4520,6 +4938,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             char cnt_line[64];
             std::snprintf(cnt_line, sizeof(cnt_line), "%d %s", cur.count, cur.count == 1 ? "juego" : "juegos");
             aegis::blit_text(ren, f_small, cnt_line, aegis::MUTED, sx, sy + px(116));
+            if (aegis::r3::bios_missing(st, cur.key)) aegis::blit_text(ren, f_small, "Falta BIOS", aegis::WARN_AMBER, sx + px(170), sy + px(116), false, {}, std::max(px(80), max_left_w - px(170)));  // 0.9.0 R3
 
             SDL_Rect r_b1{sx, sy + px(158), cta_w, cta_h};
             SDL_Rect r_b2{sx + cta_w + px(12), sy + px(158), cta_w, cta_h};
@@ -4564,8 +4983,10 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 }
                 aegis::Color col = active ? aegis::TEXT : aegis::MUTED;
                 aegis::blit_text(ren, active ? f_mid : f_small, upper_ascii(sys.label), col, row_x + px(62), row_y + px(active ? 16 : 20), false, {}, m.wheel_w - px(120));
+                const bool row_bios = aegis::r3::bios_missing(st, sys.key);  // 0.9.0 R3: "Falta BIOS" badge
+                if (row_bios) aegis::blit_text(ren, f_tiny, "Falta BIOS", aegis::WARN_AMBER, row_x + px(62), row_y + px(2), false, {}, px(100));
                 if (st.needs_gpu_systems.count(sys.key) && aegis::no_real_gpu(st)) {
-                    aegis::blit_text(ren, f_tiny, "puede no funcionar", aegis::STREAM_RED, row_x + px(62), row_y + px(2), false, {}, m.wheel_w - px(120));
+                    aegis::blit_text(ren, f_tiny, "puede no funcionar", aegis::STREAM_RED, row_x + px(row_bios ? 130 : 62), row_y + px(2), false, {}, m.wheel_w - px(row_bios ? 190 : 120));
                 }
                 if (sys.count > 0) {
                     char nb[16];
@@ -4590,7 +5011,39 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             std::string slbl = rom_search.empty() ? (rom_search_active ? "Escribe para buscar..." : "Buscar ROM...") : ("Buscar: " + rom_search);
             aegis::blit_text(ren, f_tiny, slbl, rom_search_active ? aegis::TEXT : aegis::ARCADE_BLUE, r_search.x + px(10), r_search.y + px(6), false, {}, r_search.w - px(20));
 
-            if (g_list.empty()) {
+            // 0.9.0 (A#12): order and filter chips, and where we are in the list.
+            SDL_Rect r_ord{r_search.x + r_search.w + px(12), sy, px(150), px(30)};
+            SDL_Rect r_flt{r_ord.x + r_ord.w + px(10), sy, px(190), px(30)};
+            for (int ci = 0; ci < 2; ++ci) {
+                const SDL_Rect& cr = ci == 0 ? r_ord : r_flt;
+                const bool csel = game_focus == 6 + ci;
+                aegis::blit_rounded_box(ren, cr, px(8), aegis::PILL_BG, csel ? aegis::ARCADE_BLUE : aegis::CARD_BORDER, csel ? 2 : 1, false);
+                hit_zones.push_back({cr, HZ_GAME_BTN, 6 + ci});
+                const std::string ctxt = ci == 0 ? std::string("Orden: ") + aegis::glist::order_label(g_order) : std::string("Filtro: ") + aegis::glist::filter_label(g_filter);
+                aegis::blit_text(ren, f_tiny, ctxt, csel ? aegis::TEXT : aegis::ARCADE_BLUE, 0, 0, true, cr);
+            }
+            if (!g_list.empty()) {
+                const std::string pos = std::to_string(std::min(game_idx, int(g_list.size()) - 1) + 1) + " / " + std::to_string(g_list.size());
+                aegis::blit_text(ren, f_tiny, pos, aegis::MUTED, r_flt.x + r_flt.w + px(14), sy + px(7), false, {}, std::max(px(60), width - m.margin - (r_flt.x + r_flt.w + px(14))));
+            }
+
+            if (g_list.empty() && cur_sys.key == kSearchKey) {
+                // 0.9.0 (A#14): the search in all consoles: what to do, and the last 5 searches (up / down, Enter loads one).
+                SDL_Rect empty_card{m.margin, sy + px(54), width - m.margin * 2, px(190)};
+                aegis::blit_rounded_box(ren, empty_card, m.radius, aegis::PANEL_BG, aegis::CARD_BORDER, 1, true);
+                aegis::blit_text(ren, f_mid, rom_search.empty() ? "Buscar en todas las consolas" : "Sin resultados para: " + rom_search, aegis::TEXT, empty_card.x + px(24), empty_card.y + px(16), false, {}, empty_card.w - px(48));
+                if (rom_search.empty() && !g_search_hist.empty()) {
+                    aegis::blit_text(ren, f_tiny, "Ultimas busquedas (arriba / abajo y Aceptar):", aegis::MUTED, empty_card.x + px(24), empty_card.y + px(52), false, {}, empty_card.w - px(48));
+                    for (size_t hi = 0; hi < g_search_hist.size(); ++hi) {
+                        SDL_Rect hr{empty_card.x + px(24), empty_card.y + px(76) + int(hi) * px(22), px(360), px(20)};
+                        hit_zones.push_back({hr, HZ_GAME_BTN, 100 + int(hi)});
+                        const bool hsel = int(hi) == hist_pick;
+                        aegis::blit_text(ren, f_tiny, (hsel ? "> " : "  ") + g_search_hist[hi], hsel ? pal.arcade : aegis::TEXT, hr.x, hr.y, false, {}, hr.w);
+                    }
+                } else if (rom_search.empty()) {
+                    aegis::blit_text(ren, f_tiny, "Escribe el nombre de un juego. Busca en todas las consolas a la vez.", aegis::MUTED, empty_card.x + px(24), empty_card.y + px(52), false, {}, empty_card.w - px(48));
+                }
+            } else if (g_list.empty()) {
                 SDL_Rect empty_card{m.margin, sy + px(54), width - m.margin * 2, px(190)};
                 aegis::blit_rounded_box(ren, empty_card, m.radius, aegis::PANEL_BG, aegis::CARD_BORDER, 1, true);
                 aegis::blit_text(ren, f_big, "Sin juegos en " + cur_sys.label, aegis::TEXT, 0, 0, true, SDL_Rect{empty_card.x, empty_card.y + px(34), empty_card.w, px(44)});
@@ -4706,7 +5159,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             }
         }
 
-        // MODALS (Settings 2-Panel Hub / Quick Dock / Web Hint / GoPlus / Wizard / Context Menu)
+        // MODALS (Settings 2-Panel Hub / Quick Dock / Web Hint / Wizard / Context Menu)
         if (modal != ModalKind::NONE) {
             SDL_SetRenderDrawColor(ren, 4, 7, 14, 224);
             SDL_Rect full_scrim{0, 0, width, height};
@@ -4721,19 +5174,23 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             int mx = mr.x + px(28), my = mr.y + px(24);
             if (modal == ModalKind::SETTINGS) {
                 aegis::blit_text(ren, f_big, "Ajustes del Sistema", aegis::TEXT, mx, my);
-                aegis::blit_text(ren, f_tiny, "B/Esc Cerrar  |  Izq/Der ajustar  |  Enter seleccionar", aegis::MUTED, mr.x + mr.w - px(345), my + px(8));
+                // 0.9.0 A#18: widths are measured (TTF_SizeUTF8 on the text as it is drawn, translated), not fixed pixels.
+                auto text_w = [&](TTF_Font* f, const std::string& s) {
+                    std::string tbuf;
+                    const std::string& t = aegis::i18n::tr(s, tbuf);
+                    int w = 0, h = 0;
+                    if (f && !t.empty() && TTF_SizeUTF8(f, t.c_str(), &w, &h) != 0) w = 0;
+                    return w;
+                };
+                {
+                    const std::string keys_hint = "B/Esc Cerrar  |  Izq/Der ajustar  |  Enter seleccionar";
+                    const int kw = text_w(f_tiny, keys_hint);
+                    const int kx = mr.x + mr.w - px(28) - kw;
+                    if (kx > mx + text_w(f_big, "Ajustes del Sistema") + px(24)) aegis::blit_text(ren, f_tiny, keys_hint, aegis::MUTED, kx, my + px(8));
+                }
                 my += px(46);
 
-                static const char* kCatNames[kSettingsCatCount] = {
-                    "Personalizacion",
-                    "Pantalla y Cursor",
-                    "Conectividad y Audio",
-                    "Arcade y ROMs",
-                    "Sistema y Energia",
-                    "Accesibilidad",
-                    "Hora e idioma",
-                };
-                int side_w = px(222);
+                int side_w = std::max(px(222), std::min(text_w(f_small, "Hora, idioma y acceso facil") + px(34), modal_w / 3));
                 int gap_x = px(22);
                 int right_x = mx + side_w + gap_x;
                 int right_w = mr.x + mr.w - px(28) - right_x;
@@ -4747,18 +5204,21 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     Color cbd = foc ? aegis::TEXT : (active ? pal.arcade : pal.border);
                     aegis::blit_rounded_box(ren, cr, px(10), cbg, cbd, foc ? 2 : 1, active);
                     hit_zones.push_back({cr, HZ_SET_CAT, ci});
-                    aegis::blit_text(ren, f_small, kCatNames[ci], active ? aegis::TEXT : aegis::MUTED, cr.x + px(14), cr.y + px(10));
+                    aegis::blit_text(ren, f_small, aegis::smenu::cat_name(ci).es, active ? aegis::TEXT : aegis::MUTED, cr.x + px(14), cr.y + px(10), false, {}, cr.w - px(24));
                 }
 
                 // Panel derecho: opciones dinamicas por categoria
                 struct Opt { std::string label; std::string val; };
-                std::vector<Opt> opts;
+                // 0.9.0: every old category is built (the menu of settingsmenu.hpp picks rows from them by coordinates).
+                std::vector<Opt> opts_legacy[7];
                 auto bg_name = [](const std::string& v) -> std::string {
                     if (v == "solid:black") return "OLED Negro";
                     if (v == "solid:gradient") return "Degradado Tema";
                     return "Default";
                 };
-                if (set_cat == 0) {
+                for (int lc = 0; lc < 7; ++lc) {
+                std::vector<Opt>& opts = opts_legacy[lc];
+                if (lc == 0) {
                     std::string tname = "Aegis Classic";
                     if (st.ui_theme == "custom") tname = st.custom_theme_name.empty() ? std::string("Personalizado") : st.custom_theme_name;
                     else if (st.ui_theme == "emerald") tname = "Esmeralda";
@@ -4775,7 +5235,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         {"Gestor de Apps (Ocultar / WebApp)", std::to_string(st.apps.size()) + " apps"},
                         {"Idioma / Language", st.lang == "en" ? "English" : "Espanol"},
                     };
-                } else if (set_cat == 1) {
+                } else if (lc == 1) {
                     std::string osk_lbl = (st.osk_mode == "always") ? "Siempre" : ((st.osk_mode == "off") ? "Oculto" : "Auto");
                     opts = {
                         {"Modo Cursor Virtual", st.cursor_mode},
@@ -4793,9 +5253,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         }()},
                         {"Configurar Botones del Mando (< reinicia)", st.pad_custom ? "Personalizado" : "Predeterminado"},
                         {"Apagar Pantalla sin Actividad", st.screen_off_min == 0 ? std::string("Nunca") : std::to_string(st.screen_off_min) + " min"},
-                        {"Margen de la TV (bordes cortados)", st.ui_overscan == 0 ? std::string("Usa Margen seguro") : std::to_string(st.ui_overscan) + "%"},
+                        {"Ajustar a la pantalla", std::to_string(aegis::fit::shown_pct(st.access_safe_pct, st.ui_overscan)) + "%"},
                     };
-                } else if (set_cat == 2) {
+                } else if (lc == 2) {
                     char hw_val[72], aud_val[64];
                     std::snprintf(hw_val, sizeof(hw_val), "%s | %s", st.hw_gpu.c_str(), st.eth_connected ? ("ETH " + st.eth_ip).c_str() : (st.wifi_connected ? st.wifi_ssid.c_str() : (st.bt_powered ? "BT ON" : "Red/BT")));
                     std::snprintf(aud_val, sizeof(aud_val), "%s", st.audio_active_label.empty() ? st.audio_backend.c_str() : st.audio_active_label.c_str());
@@ -4808,7 +5268,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         {"Red avanzada", "Datos, prueba, guardadas"},
                         {"Sonido", st.audio_muted ? std::string("Silenciado") : std::string("Silenciar y probar")},
                     };
-                } else if (set_cat == 3) {
+                } else if (lc == 3) {
                     opts = {
                         {"Importar ROMs (Web / USB)", std::to_string(st.games.size()) + " juegos"},
                         {"Limitar FPS Nativo ROM", st.limit_retro_fps ? "Activado (60 Hz)" : "Sin limite"},
@@ -4820,7 +5280,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         {"Ajustes avanzados de juegos", "Imagen, guardado, retardo"},
                         {"Controles de los juegos", "Botones de todos"},
                     };
-                } else if (set_cat == 6) {
+                } else if (lc == 6) {
                     // Hora e idioma (wave 7C): the daemon keeps the zone and the format; the TV shows what it knows.
                     const auto& ti = time_ctl.info;
                     opts = {
@@ -4829,7 +5289,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         {"Ajustar la hora por internet", ti.present ? aegis::advui::ntp_label(ti.ntp_state) : std::string("Mirando...")},
                         {"Idioma / Language", st.lang == "en" ? "English" : "Espanol"},
                     };
-                } else if (set_cat == 5) {
+                } else if (lc == 5) {
                     opts = {
                         {"Margen seguro", std::to_string(st.access_safe_pct) + "%"},
                         {"Alto contraste", st.access_contrast ? "SI" : "NO"},
@@ -4854,26 +5314,94 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                         {"Drivers", "Video, Wi-Fi, Bluetooth"},
                     };
                 }
+                }  // for lc
 
+                // 0.9.0 A#19/A#16/A#15/A#18: rows come from the menu table (settingsmenu.hpp): 6 categories, 8 rows at
+                // most, a plain label and a help line, drawn by kind (switch, slider, list, button), widths measured.
+                const bool inst_hidden = install_row.hidden();
+                std::vector<int> vis_rows;
+                for (int k = 0; k < aegis::smenu::row_count(set_cat); ++k) {
+                    if (!aegis::smenu::skipped(set_cat, k, inst_hidden)) vis_rows.push_back(k);
+                }
+                if (aegis::smenu::skipped(set_cat, settings_idx, inst_hidden)) settings_idx = aegis::smenu::step_row(set_cat, settings_idx, 1, inst_hidden);
+                int sel_pos = 0;
+                for (size_t k = 0; k < vis_rows.size(); ++k) {
+                    if (vis_rows[k] == settings_idx) sel_pos = int(k);
+                }
+                const int help_h = px(30);
+                const int n_vis = int(vis_rows.size());
+                const int set_vis = std::max(3, (mr.y + mr.h - px(16) - help_h - my) / px(48));
+                const bool need_bar = n_vis > set_vis;
+                const int set_first = (set_focus == 1 && sel_pos >= set_vis) ? (sel_pos - set_vis + 1) : 0;
+                const int rows_w = right_w - (need_bar ? px(14) : 0);
+                const int row_pad = px(14), row_gap = px(12);
                 int row_y = my;
-                // Wave 7: some categories have more rows than fit; the list scrolls to keep the focused row in view.
-                const int set_vis = std::max(3, (mr.y + mr.h - px(20) - my) / px(48));
-                const int skip0 = aegis::advui::settings_row_skipped(set_cat, 0, install_row.hidden()) ? 1 : 0;  // hidden row 0
-                if (skip0 && settings_idx == 0) settings_idx = 1;
-                const int set_first = (set_focus == 1 && settings_idx - skip0 >= set_vis) ? (settings_idx - skip0 - set_vis + 1) : 0;
-                for (int i = set_first + skip0; i < int(opts.size()) && i < set_first + skip0 + set_vis; ++i) {
-                    SDL_Rect rr{right_x, row_y, right_w, px(42)};
+                for (int pi = set_first; pi < n_vis && pi < set_first + set_vis; ++pi) {
+                    const int i = vis_rows[size_t(pi)];
+                    const aegis::smenu::Row& mrow = *aegis::smenu::row_at(set_cat, i);
+                    const std::string rid = mrow.id;
+                    SDL_Rect rr{right_x, row_y, rows_w, px(42)};
                     bool sel = (set_focus == 1 && i == settings_idx);
-                    bool warn = (set_cat == 4 && ((i == 5 && confirm_reboot) || (i == 6 && confirm_poweroff)));
+                    bool warn = (rid == "forget" && confirm_forget);
                     Color bdc = warn ? pal.primary : (sel ? pal.arcade : pal.border);
                     aegis::blit_rounded_box(ren, rr, px(9), sel ? Color{42, 48, 59, 242} : pal.pill_bg, bdc, sel ? 2 : 1, false);
                     hit_zones.push_back({rr, HZ_SETTINGS, i});
-                    aegis::blit_text(ren, f_small, opts[i].label, aegis::TEXT, rr.x + px(14), rr.y + px(10), false, {}, rr.w - px(215));
-                    if (!opts[i].val.empty()) {
+                    std::string val;
+                    if (mrow.cat >= 0 && mrow.cat < 7 && mrow.row >= 0 && mrow.row < int(opts_legacy[mrow.cat].size())) val = opts_legacy[mrow.cat][size_t(mrow.row)].val;
+                    if (rid == "power") val.clear();
+                    const bool v_on = (val == "SI" || val.rfind("Activado", 0) == 0);
+                    const bool v_off = (val == "NO" || val == "Desactivado" || val == "Sin limite");
+                    const bool as_switch = mrow.kind == aegis::smenu::Kind::SWITCH && (v_on || v_off);
+                    int bar_pct = -1;
+                    if (mrow.kind == aegis::smenu::Kind::SLIDER) {
+                        int cur_v = 0;
+                        if (rid == "scale") cur_v = st.ui_scale_pct;
+                        else if (rid == "cursor_speed") cur_v = st.cursor_speed;
+                        else if (rid == "tv_margin") cur_v = st.ui_overscan;
+                        else if (rid == "safe_margin") cur_v = st.access_safe_pct;
+                        else if (rid == "volume") cur_v = st.audio_vol_pct;
+                        bar_pct = aegis::smenu::slider_pct(mrow.id, cur_v);
+                    }
+                    const int sw_w = px(46), bar_w = px(84), arrow_w = px(14);
+                    const int ctl_w = as_switch ? sw_w : (bar_pct >= 0 ? bar_w : arrow_w);
+                    const aegis::smenu::RowLayout RL = aegis::smenu::row_layout(rr.w, row_pad, row_gap, ctl_w,
+                                                                                text_w(f_small, mrow.label), as_switch ? 0 : text_w(f_tiny, val));
+                    aegis::blit_text(ren, f_small, mrow.label, aegis::TEXT, rr.x + row_pad, rr.y + px(10), false, {}, RL.label_max);
+                    if (!as_switch && !val.empty()) {
                         Color vc = warn ? pal.primary : (sel ? pal.arcade : aegis::MUTED);
-                        aegis::blit_text(ren, f_tiny, opts[i].val, vc, rr.x + rr.w - px(198), rr.y + px(12), false, {}, px(186));
+                        aegis::blit_text(ren, f_tiny, val, vc, rr.x + RL.val_x, rr.y + px(12), false, {}, RL.val_max);
+                    }
+                    const int cx = rr.x + RL.ctl_x;
+                    if (as_switch) {
+                        SDL_Rect trk{cx, rr.y + (rr.h - px(22)) / 2, sw_w, px(22)};
+                        aegis::blit_rounded_box(ren, trk, px(11), v_on ? pal.arcade : Color{54, 60, 72, 240}, v_on ? pal.arcade : pal.border, 1, false);
+                        SDL_Rect knob{v_on ? trk.x + trk.w - px(20) : trk.x + px(2), trk.y + px(2), px(18), px(18)};
+                        aegis::blit_rounded_box(ren, knob, px(9), aegis::TEXT, aegis::TEXT, 0, false);
+                    } else if (bar_pct >= 0) {
+                        SDL_Rect trk{cx, rr.y + (rr.h - px(8)) / 2, bar_w, px(8)};
+                        aegis::blit_rounded_box(ren, trk, px(4), Color{54, 60, 72, 240}, pal.border, 1, false);
+                        if (bar_pct > 0) {
+                            SDL_Rect fl{trk.x, trk.y, std::max(px(8), trk.w * bar_pct / 100), trk.h};
+                            aegis::blit_rounded_box(ren, fl, px(4), pal.arcade, pal.arcade, 0, false);
+                        }
+                    } else {
+                        aegis::blit_text(ren, f_small, ">", sel ? pal.arcade : aegis::MUTED, cx, rr.y + px(10));
                     }
                     row_y += px(48);
+                }
+                if (need_bar) {  // scroll bar: where the visible rows sit among all of them
+                    SDL_Rect sb{right_x + right_w - px(6), my, px(6), set_vis * px(48) - px(6)};
+                    aegis::blit_rounded_box(ren, sb, px(3), Color{54, 60, 72, 200}, Color{54, 60, 72, 200}, 0, false);
+                    SDL_Rect th{sb.x, sb.y + sb.h * set_first / n_vis, sb.w, std::max(px(12), sb.h * set_vis / n_vis)};
+                    aegis::blit_rounded_box(ren, th, px(3), pal.arcade, pal.arcade, 0, false);
+                }
+                {  // help line for the focused row and the "3/8" counter
+                    const aegis::smenu::Row* hr = aegis::smenu::row_at(set_cat, set_focus == 1 ? settings_idx : (vis_rows.empty() ? 0 : vis_rows[0]));
+                    const int hy = mr.y + mr.h - px(16) - help_h + px(6);
+                    const std::string cnt = set_focus == 1 ? aegis::smenu::counter(set_cat, settings_idx, inst_hidden) : std::to_string(n_vis) + " opciones";
+                    const int cw = text_w(f_tiny, cnt);
+                    aegis::blit_text(ren, f_tiny, cnt, aegis::MUTED, right_x + right_w - cw, hy);
+                    if (hr) aegis::blit_text(ren, f_tiny, hr->help, aegis::MUTED, right_x, hy, false, {}, right_w - cw - px(16));
                 }
             } else if (modal == ModalKind::INSTALLER) {
                 aegis::blit_text(ren, f_big, "Instalar Aegis OS en Disco Interno", aegis::TEXT, mx, my);
@@ -4930,7 +5458,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 aegis::blit_text(ren, f_big, "Instalador Universal de Apps", aegis::TEXT, mx, my);
                 my += px(46);
                 if (cust_stage == 1 || cust_stage == 2) {
-                    const char* prompt1 = (cust_mode == 1) ? "Paquete TCZ (ej: vlc) o ruta .AppImage:" : ((cust_mode == 2) ? "URL de catalogo JSON:" : "URL de la pagina web:");
+                    const char* prompt1 = (cust_mode == 3 || cust_mode == 4) ? "Direccion del servidor:" : (cust_mode == 1) ? "Paquete TCZ (ej: vlc) o ruta .AppImage:" : ((cust_mode == 2) ? "URL de catalogo JSON:" : "URL de la pagina web:");
                     aegis::blit_text(ren, f_small, cust_stage == 1 ? prompt1 : "Nombre visible de la App:", aegis::TEXT, mx, my);
                     int tog_w = px(124);
                     SDL_Rect ibox{mx, my + px(36), modal_w - px(66) - tog_w, px(46)};
@@ -4949,6 +5477,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     rows.push_back({"Importar Catalogo JSON por URL", "Lote de Apps"});
                     rows.push_back({"Importar Paquete Aegis desde USB", "Apps/BIOS/Config"});
                     rows.push_back({"Cambiar fondos desde navegador", "http://" + st.ip + ":8765/apps"});
+                    rows.push_back({"Agregar apps de streaming", "Netflix, YouTube..."});  // 0.9.0 R3
+                    rows.push_back({"Agregar Jellyfin", "Direccion del servidor"});
+                    rows.push_back({"Agregar Plex", "Direccion del servidor"});
                     for (size_t i = 0; i < st.apps.size(); ++i) {
                         std::string vis = st.apps[i].hidden ? "[OCULTA] Enter: Ver" : "[Visible] Enter: Ocultar";
                         rows.push_back({std::to_string(i + 1) + ". " + st.apps[i].name, vis});
@@ -5096,19 +5627,19 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 // caratulas) and, while an import runs, a progress bar with what aegisd says (importui.hpp).
                 const aegis::ImportProgressUI imp = aegis::parse_import_progress(st.import_progress_json);
                 const bool importing = st.arcade_importing || imp.active;
-                int dest_w = px(222);
-                int scr_w = px(180);
-                int imp_w = px(200);
-                int bios_w = px(210);
+                // 0.9.0 R3: two rows of equal cells (r3tv.hpp). Row 1: Destino | Importar ROMs. Row 2: BIOS | Caratulas | Elegir consola.
+                const size_t unc_n = aegis::r3::unclassified_of(st).size();
+                const bool has_unc = unc_n > 0;
                 std::string dest_lbl = "Destino: Disco Principal";
                 if (exp_dest_idx >= 0 && exp_dest_idx < int(exp_vols.size())) {
                     const auto& dv = exp_vols[exp_dest_idx];
                     dest_lbl = "Destino: " + dv.label + " (" + std::to_string(dv.free_mb) + " MB)";
                 }
-                SDL_Rect r_dest{mx, my, dest_w, px(34)};
-                SDL_Rect r_scr{mr.x + mr.w - px(28) - scr_w, my, scr_w, px(34)};
-                SDL_Rect r_imp{r_scr.x - px(8) - imp_w, my, imp_w, px(34)};
-                SDL_Rect r_bios{r_imp.x - px(8) - bios_w, my, bios_w, px(34)};
+                const aegis::r3::ExplorerBtns eb = aegis::r3::explorer_buttons(mx, my, modal_w - px(56), px(34), px(8), has_unc);
+                SDL_Rect r_dest{eb.dest.x, eb.dest.y, eb.dest.w, eb.dest.h};
+                SDL_Rect r_imp{eb.imp.x, eb.imp.y, eb.imp.w, eb.imp.h};
+                SDL_Rect r_bios{eb.bios.x, eb.bios.y, eb.bios.w, eb.bios.h};
+                SDL_Rect r_scr{eb.scrape.x, eb.scrape.y, eb.scrape.w, eb.scrape.h};
                 aegis::blit_rounded_box(ren, r_dest, px(9), exp_focus == 2 ? Color{42, 48, 59, 240} : pal.pill_bg, exp_focus == 2 ? pal.arcade : pal.border, exp_focus == 2 ? 2 : 1, false);
                 aegis::blit_rounded_box(ren, r_bios, px(9), exp_focus == 5 ? pal.arcade : pal.pill_bg, exp_focus == 5 ? aegis::TEXT : pal.border, exp_focus == 5 ? 2 : 1, exp_focus == 5);
                 aegis::blit_rounded_box(ren, r_imp, px(9), exp_focus == 3 ? pal.arcade : Color{42, 48, 59, 235}, exp_focus == 3 ? aegis::TEXT : pal.arcade, exp_focus == 3 ? 2 : 1, true);
@@ -5121,7 +5652,13 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 aegis::blit_text(ren, f_tiny, "Importar BIOS de esta carpeta", exp_focus == 5 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, r_bios);
                 aegis::blit_text(ren, f_tiny, importing ? "Cancelar importacion" : "Importar ROMs y caratulas", exp_focus == 3 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, r_imp);
                 aegis::blit_text(ren, f_tiny, st.arcade_scraping ? "Cancelar busqueda" : "Solo buscar caratulas", exp_focus == 4 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, r_scr);
-                my += px(44);
+                if (has_unc) {
+                    SDL_Rect r_asg{eb.assign.x, eb.assign.y, eb.assign.w, eb.assign.h};
+                    aegis::blit_rounded_box(ren, r_asg, px(9), exp_focus == 6 ? aegis::WARN_AMBER : pal.pill_bg, exp_focus == 6 ? aegis::TEXT : aegis::WARN_AMBER, exp_focus == 6 ? 2 : 1, exp_focus == 6);
+                    hit_zones.push_back({r_asg, HZ_EXP_ASSIGN, 0});
+                    aegis::blit_text(ren, f_tiny, "Elegir consola (" + std::to_string(unc_n) + ")", exp_focus == 6 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, r_asg);
+                }
+                my += eb.used_h + px(10);
 
                 if (aegis::import_bar_visible(imp)) {
                     const int bw = modal_w - px(56);
@@ -5149,7 +5686,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 int side_w = px(236);
                 int right_x = mx + side_w + px(16);
                 int right_w = mr.x + mr.w - px(28) - right_x;
-                for (int vi = 0; vi < int(exp_vols.size()) && vi < 7; ++vi) {
+                // 0.9.0 R3: the buttons now take 2 rows, so the lists show only the rows that fit under them (at least 2)
+                const int exp_fit = std::clamp((mr.y + mr.h - px(14) - my) / px(44), 2, 7);
+                for (int vi = 0; vi < int(exp_vols.size()) && vi < exp_fit; ++vi) {
                     const auto& v = exp_vols[vi];
                     SDL_Rect vr{mx, my + vi * px(46), side_w, px(40)};
                     bool sel = (vi == exp_vol_idx);
@@ -5163,7 +5702,7 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
 
                 bool has_up = (!exp_path.empty() && exp_path != "/");
                 int total_rows = int(exp_entries.size()) + (has_up ? 1 : 0);
-                int max_vis = std::min(7, total_rows);
+                int max_vis = std::min(exp_fit, total_rows);
                 int start_r = (exp_row >= max_vis) ? (exp_row - max_vis + 1) : 0;
                 for (int ri = 0; ri < max_vis; ++ri) {
                     int ridx = start_r + ri;
@@ -5233,18 +5772,18 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                 aegis::blit_text(ren, f_big, sthdr, aegis::TEXT, mx, my);
                 my += px(46);
                 std::vector<std::pair<std::string, std::string>> wrows;
-                if (wiz_step == 0) {
+                const aegis::wiz::Kind wk = aegis::wiz::kind_of(wiz_step);  // 0.9.0 (A#20): language, fit, network, pads, QR
+                if (wk == aegis::wiz::Kind::LANG) {
                     aegis::blit_text(ren, f_small, "Paso 1: Idioma", pal.arcade, mx, my);
                     my += px(32);
                     aegis::blit_text(ren, f_tiny, "Elige el idioma de la pantalla. Se puede cambiar despues en Ajustes.", aegis::MUTED, mx, my);
                     my += px(36);
                     wrows = {
                         {"Idioma / Language", st.lang == "en" ? "English" : "Espanol"},
-                        {"Siguiente: Mandos", "Paso 2 >"},
-                        {"Omitir Asistente e ir al Inicio", "Saltar"},
+                        {"Siguiente: Ajustar a la pantalla", "Paso 2 >"},
                     };
-                } else if (wiz_step == 1) {
-                    aegis::blit_text(ren, f_small, "Paso 2: Mandos", pal.arcade, mx, my);
+                } else if (wk == aegis::wiz::Kind::PADS) {
+                    aegis::blit_text(ren, f_small, "Paso 4: Mandos", pal.arcade, mx, my);
                     my += px(32);
                     const int n_pads = pads_ui.physical_count();
                     const int n_unknown = pads_ui.unknown_count();
@@ -5259,11 +5798,9 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     my += px(36);
                     wrows = {
                         {"Mapear o revisar mandos", n_unknown > 0 ? "Hace falta" : "Abrir"},
-                        {"Siguiente: Red", "Paso 3 >"},
-                        {"Volver al Paso 1", "< Atras"},
-                        {"Omitir Asistente e ir al Inicio", "Saltar"},
+                        {"Siguiente: Control remoto con el celular", "Paso 5 >"},
                     };
-                } else if (wiz_step == 2) {
+                } else if (wk == aegis::wiz::Kind::NET) {
                     aegis::blit_text(ren, f_small, "Paso 3: Red Wi-Fi, Ethernet y Audio", pal.arcade, mx, my);
                     my += px(32);
                     std::string net_s = st.eth_connected
@@ -5273,22 +5810,16 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     my += px(36);
                     wrows = {
                         {"Configurar Wi-Fi / Bluetooth / Audio", "Abrir"},
-                        {"Siguiente: Pantalla y Teclado", "Paso 4 >"},
-                        {"Volver al Paso 2", "< Atras"},
-                        {"Omitir Asistente e ir al Inicio", "Saltar"},
+                        {"Siguiente: Mandos", "Paso 4 >"},
                     };
-                } else if (wiz_step == 3) {
-                    aegis::blit_text(ren, f_small, "Paso 4: Pantalla, Tema y Teclado Virtual", pal.arcade, mx, my);
+                } else if (wk == aegis::wiz::Kind::FIT) {
+                    aegis::blit_text(ren, f_small, "Paso 2: Ajustar a la pantalla", pal.arcade, mx, my);
                     my += px(32);
-                    aegis::blit_text(ren, f_tiny, "Ajusta la visibilidad para tu TV o monitor:", aegis::MUTED, mx, my);
-                    my += px(30);
+                    aegis::blit_text(ren, f_tiny, "Si ves cortados los bordes de la imagen, aqui lo arreglas con una pantalla de prueba.", aegis::MUTED, mx, my, false, {}, modal_w - px(56));
+                    my += px(36);
                     wrows = {
-                        {"Escala de Interfaz", std::to_string(st.ui_scale_pct) + "%"},
-                        {"Tema de Color", st.ui_theme == "emerald" ? "Esmeralda" : st.ui_theme == "amber" ? "Ambar Pro" : st.ui_theme == "mono" ? "Mono Grafito" : st.ui_theme == "aegis" ? "Aegis Classic" : st.ui_theme},
-                        {"Teclado Virtual en Pantalla", st.osk_mode == "always" ? "Siempre" : st.osk_mode == "off" ? "Apagado" : st.osk_mode == "auto" ? "Auto" : st.osk_mode},
-                        {"Siguiente: Listo", "Paso 5 >"},
-                        {"Volver al Paso 3", "< Atras"},
-                        {"Omitir Asistente e ir al Inicio", "Saltar"},
+                        {"Abrir la pantalla de prueba", std::to_string(aegis::fit::shown_pct(st.access_safe_pct, st.ui_overscan)) + "%"},
+                        {"Siguiente: Red", "Paso 3 >"},
                     };
                 } else {
                     aegis::blit_text(ren, f_small, "Paso 5: Listo. Control remoto con el celular", pal.arcade, mx, my);
@@ -5471,19 +6002,38 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
                     "En un juego, el boton de Menu abre guardar, cargar y salir",
                     "Salir de un juego: Select + Start, o manten Start 2 segundos",
                     "Boton Guia: abre el Menu rapido",
+                    "LB / RB: saltar pagina, pestana o categoria | Select: esta ayuda",
+                    "Mantener cruceta o palanca repite | Ctrl+V pega texto",
+                    "Web apps: palanca derecha baja, RT / LT = pagina, R3 final, L3 inicio",
                     "Celular: escanea el QR de Inicio e instala AegisRemote",
                     "Mandos, jugadores y Bluetooth: Ajustes > Conectividad y Audio",
                     "Si algo falla: Ajustes > Sistema y Energia > Guardar Diagnostico",
                 };
-                for (const auto& hl : help_lines) {
-                    aegis::blit_text(ren, f_small, hl, aegis::TEXT, mx, my, false, {}, modal_w - px(56));
-                    my += px(31);
-                }
                 int kn = 0;  // 0.8.1: the keyboard (keymap.hpp)
                 const char* const* kl = aegis::keymap::help_lines(&kn);
-                for (int i = 0; i < kn && my < mr.y + mr.h - px(70); ++i) {
-                    aegis::blit_text(ren, f_tiny, kl[i], aegis::MUTED, mx, my, false, {}, modal_w - px(56));
-                    my += px(24);
+                const int n_main = int(sizeof(help_lines) / sizeof(help_lines[0]));
+                // 0.9.0 R4-b: every line must show. Roomy screen: as before. Tight: all lines small. Tighter: two columns.
+                const int avail = mr.y + mr.h - px(70) - my;
+                const int total = n_main + kn;
+                if (n_main * px(31) + kn * px(24) <= avail) {
+                    for (const auto& hl : help_lines) {
+                        aegis::blit_text(ren, f_small, hl, aegis::TEXT, mx, my, false, {}, modal_w - px(56));
+                        my += px(31);
+                    }
+                    for (int i = 0; i < kn; ++i) {
+                        aegis::blit_text(ren, f_tiny, kl[i], aegis::MUTED, mx, my, false, {}, modal_w - px(56));
+                        my += px(24);
+                    }
+                } else {
+                    const bool two_cols = total * px(21) > avail;
+                    const int rows = two_cols ? (total + 1) / 2 : total;
+                    const int col_w = two_cols ? (modal_w - px(56)) / 2 : modal_w - px(56);
+                    for (int i = 0; i < total; ++i) {
+                        const std::string& tx = (i < n_main) ? help_lines[i] : std::string(kl[i - n_main]);
+                        const int cx = mx + (two_cols && i >= rows ? col_w + px(8) : 0);
+                        const int cy = my + (i % rows) * px(21);
+                        aegis::blit_text(ren, f_tiny, tx, i < n_main ? aegis::TEXT : aegis::MUTED, cx, cy, false, {}, col_w - px(8));
+                    }
                 }
                 aegis::blit_text(ren, f_tiny, "Pulsa cualquier boton para cerrar", aegis::MUTED, mx, mr.y + mr.h - px(40));
             }
@@ -5500,19 +6050,14 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             int gap_y = px(5);
             int gap_x = px(5);
             for (int r = 0; r < 5; ++r) {
-                int cnt = kOskRows[r].count;
+                int cnt = std::max(1, aegis::osk::row_count(osk_board.page, r));
                 int avail_w = oroot.w - pad_x * 2 - gap_x * (cnt - 1);
                 int kw = avail_w / cnt;
                 int ry = oroot.y + px(10) + r * (row_h + gap_y);
                 for (int c = 0; c < cnt; ++c) {
                     SDL_Rect kr{oroot.x + pad_x + c * (kw + gap_x), ry, kw, row_h};
                     bool sel = (r == osk_row && c == osk_col);
-                    std::string kl = kOskRows[r].keys[c];
-                    if (osk_caps && kl.size() == 1 && kl[0] >= 'a' && kl[0] <= 'z') {
-                        kl[0] = char(kl[0] - 'a' + 'A');
-                    } else if (kl == "MAY" && osk_caps) {
-                        kl = "MAY*";
-                    }
+                    const std::string kl = aegis::osk::label(aegis::osk::key_at(osk_board.page, r, c), osk_board.caps);
                     bool is_accept = (kl == "Aceptar");
                     Color kbg = sel ? pal.arcade : (is_accept ? Color{22, 46, 36, 240} : pal.pill_bg);
                     Color kbd = sel ? aegis::TEXT : pal.border;
@@ -5578,20 +6123,32 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
         int hx = m.margin;
         int hy = m.hint_y + px(4);
         // 0.8.7: the pad buttons of the hint bar in one quiet color (they were green, red, blue and grey)
-        aegis::draw_keycap_glyph(ren, f_tiny, "+", aegis::MUTED, "Navegar", hx, hy, m.scale, &hx);
-        if (pad_in_use) {
-            // The icons carry the names of the pad in the user's hands (and the buttons they chose in the wizard).
-            const aegis::PadFamily pf = active_family;
-            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_accept), aegis::MUTED, "Abrir", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_back), aegis::MUTED, "Atras", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_mode), aegis::MUTED, in_arcade ? "Streaming" : "Arcade", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, aegis::pad_button_glyph(pf, st.pad_menu), aegis::MUTED, "Menu", hx, hy, m.scale, &hx);
-        } else {
-            aegis::draw_keycap_glyph(ren, f_tiny, "A", aegis::MUTED, "Abrir", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, "B", aegis::MUTED, "Atras", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, "Y", aegis::MUTED, in_arcade ? "Streaming" : "Arcade", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, "M", aegis::MUTED, "Menu", hx, hy, m.scale, &hx);
-            aegis::draw_keycap_glyph(ren, f_tiny, "S", aegis::MUTED, "Ajustes", hx, hy, m.scale, &hx);
+        // 0.9.0 (A#8): the bar follows the LAST device used: keyboard = real key names, pad = the pad's buttons, mouse = nothing.
+        {
+            aegis::hint::Ctx hc;
+            const bool pad_default = !kbd_seen && !mouse_last && pads_ui.physical_count() > 0;  // nothing pressed yet: a pad that is plugged in decides
+            hc.dev = (pad_in_use || pad_default) ? aegis::hint::Dev::PAD : mouse_last ? aegis::hint::Dev::MOUSE : aegis::hint::Dev::KEYBOARD;
+            hc.in_arcade = in_arcade;
+            hc.in_game_list = (mode == ScreenMode::ARCADE_GAMES);
+            hc.typing = typing_now && osk_open;
+            hc.shoulder = osk_open ? std::string() : aegis::padnav::shoulder_label(pad_ctx());  // 0.9.0 R4: the bar says what LB / RB do here
+            const aegis::PadFamily pf = pad_in_use ? active_family : aegis::PadFamily::XBOX;
+            aegis::hint::PadNames pn;
+            pn.accept = aegis::pad_button_glyph(pf, st.pad_accept);
+            pn.back = aegis::pad_button_glyph(pf, st.pad_back);
+            pn.mode = aegis::pad_button_glyph(pf, st.pad_mode);
+            pn.menu = aegis::pad_button_glyph(pf, st.pad_menu);
+            pn.search = (in_arcade && modal == ModalKind::NONE) ? pn.mode : std::string();
+            const auto hints = aegis::hint::build(hc, pn);
+            if (!hints.empty()) aegis::draw_keycap_glyph(ren, f_tiny, "+", aegis::MUTED, "Navegar", hx, hy, m.scale, &hx);
+            for (const auto& h : hints) {
+                // 0.9.0 review M4: stop when the next key would leave the screen (1024 wide, English labels).
+                int tw = 0, th = 0;
+                TTF_SizeUTF8(f_tiny, h.label.c_str(), &tw, &th);
+                const int need = int((14 + h.glyph.size() * 9 + 30) * m.scale) + tw * 5 / 4;  // labels are Spanish here; English is a bit longer
+                if (hx + need > width - m.margin) break;
+                aegis::draw_keycap_glyph(ren, f_tiny, h.glyph, aegis::MUTED, h.label, hx, hy, m.scale, &hx);
+            }
         }
 
         // 0.8.5: the drop-down list of the main settings, over the screen (the countdown and the power question stay above).
@@ -5634,6 +6191,56 @@ bool update_dismissed = false;     // the "update failed" notice was closed: do 
             SDL_RenderFillRect(ren, &full);
             aegis::blit_text(ren, f_big, shut_scr.title(), aegis::TEXT, width / 2 - px(140), height / 2 - px(40));
             aegis::blit_text(ren, f_small, shut_scr.note(), aegis::MUTED, width / 2 - px(260), height / 2 + px(20), false, {}, px(560));
+        }
+
+        // 0.9.0 (A#7): "Ajustar a la pantalla": the test screen covers everything (it is drawn on the real edge, not inside the margin).
+        if (modal == ModalKind::FIT_TEST) {
+            hit_zones.clear();
+            SDL_SetRenderDrawColor(ren, 12, 14, 18, 255);
+            SDL_Rect full{0, 0, width, height};
+            SDL_RenderFillRect(ren, &full);
+            const aegis::fit::Geometry fg = aegis::fit::geometry(width, height, fit_pct, px(56));
+            auto frame = [&](const aegis::fit::Rect& r, int th, Color c) {
+                SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, 255);
+                for (int i = 0; i < th; ++i) {
+                    SDL_Rect q{r.x + i, r.y + i, std::max(1, r.w - 2 * i), std::max(1, r.h - 2 * i)};
+                    SDL_RenderDrawRect(ren, &q);
+                }
+            };
+            frame(fg.edge, std::max(4, px(5)), Color{255, 255, 255, 255});  // the real edge of the picture
+            frame(fg.safe, std::max(3, px(4)), pal.arcade);                   // where the menus will stay
+            const int dxs[4] = {-1, 1, 1, -1}, dys[4] = {-1, -1, 1, 1};
+            SDL_SetRenderDrawColor(ren, pal.arcade.r, pal.arcade.g, pal.arcade.b, 255);
+            for (int i = 0; i < 4; ++i) {  // an arrow in each corner, pointing at the corner
+                const aegis::fit::Rect& a = fg.arrow[i];
+                const int tx = dxs[i] < 0 ? a.x : a.x + a.w, ty = dys[i] < 0 ? a.y : a.y + a.h;
+                const int cx = a.x + a.w / 2, cy = a.y + a.h / 2, hl = a.w * 6 / 10;
+                for (int o = -1; o <= 1; ++o) {
+                    SDL_RenderDrawLine(ren, cx + o, cy, tx + o, ty);
+                    SDL_RenderDrawLine(ren, cx, cy + o, tx, ty + o);
+                    SDL_RenderDrawLine(ren, tx + o, ty, tx - dxs[i] * hl + o, ty);
+                    SDL_RenderDrawLine(ren, tx, ty + o, tx, ty - dys[i] * hl + o);
+                }
+            }
+            const int y0 = fg.safe.y + std::max(px(40), fg.safe.h / 2 - px(150));
+            auto ctext = [&](TTF_Font* f, const std::string& s, Color c, int y, int h) {
+                aegis::blit_text(ren, f, s, c, 0, 0, true, SDL_Rect{fg.safe.x + px(60), y, std::max(1, fg.safe.w - px(120)), h});
+            };
+            ctext(f_big, "Ajustar a la pantalla", aegis::TEXT, y0, px(44));
+            ctext(f_small, "Sube el numero hasta ver el marco de color entero y las 4 flechas.", aegis::MUTED, y0 + px(52), px(28));
+            ctext(f_hero, std::to_string(fit_pct) + " %", pal.arcade, y0 + px(90), px(60));
+            const int bw[3] = {px(110), px(110), px(220)};
+            const char* bt[3] = {"-  Menos", "+  Mas", "Guardar"};
+            const int gap = px(16);
+            int bx = fg.safe.x + (fg.safe.w - (bw[0] + bw[1] + bw[2] + 2 * gap)) / 2;
+            for (int i = 0; i < 3; ++i) {
+                SDL_Rect br{bx, y0 + px(166), bw[i], px(44)};
+                aegis::blit_rounded_box(ren, br, px(10), i == 2 ? pal.arcade : aegis::PILL_BG, pal.border, 1, false);
+                hit_zones.push_back({br, HZ_FIT_BTN, i});
+                aegis::blit_text(ren, f_small, bt[i], i == 2 ? aegis::DARK_TEXT : aegis::TEXT, 0, 0, true, br);
+                bx += bw[i] + gap;
+            }
+            ctext(f_tiny, "Izquierda y derecha cambian el numero. Aceptar guarda. Atras cancela.", aegis::MUTED, y0 + px(226), px(24));
         }
 
         if (cursor_vis) {

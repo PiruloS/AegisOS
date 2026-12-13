@@ -2,7 +2,6 @@
 package apps
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -244,6 +243,7 @@ type Launcher struct {
 	hdmi720pActive bool
 	lastErr        *LaunchError
 	errSeq         int64
+	crashRetried   bool // the automatic reopen after a crash was already used for this user launch (R2 P1-06)
 }
 
 // NewLauncher creates a Launcher with persistent Chromium profile under stateDir/browser.
@@ -295,6 +295,14 @@ func (l *Launcher) LaunchApp(id, overrideURL string, switchHDMI720p bool) (AppEn
 
 // LaunchAppWithState resolves built-in or custom web apps from statePath, ensures Brave extensions policy, and launches single-instance.
 func (l *Launcher) LaunchAppWithState(id, overrideURL, statePath string, switchHDMI720p bool) (AppEntry, error) {
+	l.mu.Lock()
+	l.crashRetried = false
+	l.mu.Unlock()
+	return l.launchApp(id, overrideURL, statePath, switchHDMI720p)
+}
+
+// launchApp does the launch. It is also used for the single automatic reopen after a crash.
+func (l *Launcher) launchApp(id, overrideURL, statePath string, switchHDMI720p bool) (AppEntry, error) {
 	var app AppEntry
 	var ok bool
 	if statePath != "" {
@@ -305,11 +313,11 @@ func (l *Launcher) LaunchAppWithState(id, overrideURL, statePath string, switchH
 	if !ok {
 		return AppEntry{}, fmt.Errorf("unknown_app: %s", id)
 	}
-	EnsureBravePolicies()
 	targetURL := strings.TrimSpace(overrideURL)
 	if targetURL == "" {
 		targetURL = app.URL
 	}
+	EnsureBravePolicies(targetURL)
 
 	// Youtube URL directo -> intentar yt-dlp + mpv nativo
 	if app.Kind == "youtube" && overrideURL != "" && strings.Contains(strings.ToLower(overrideURL), "watch") {
@@ -352,14 +360,46 @@ func (l *Launcher) LaunchAppWithState(id, overrideURL, statePath string, switchH
 	var savedOut, savedMode string
 	var switched bool
 	if app.Widevine720p && switchHDMI720p {
-		if out, prev, ok := l.trySwitchHDMI720p(); ok {
+		out, prev, ok, failed := l.trySwitchHDMI720p()
+		if ok {
 			savedOut, savedMode, switched = out, prev, true
+		} else if failed {
+			// R2 P2-12: the TV stays in its own resolution; tell the user instead of ignoring it.
+			l.mu.Lock()
+			l.setNoticeLocked(&LaunchError{
+				Code:    LaunchHDMI720Failed,
+				Title:   "No se pudo cambiar a 720p",
+				Msg:     "La TV no aceptó 720p. La app se abre igual, con la resolución actual.",
+				TitleEN: "Could not switch to 720p",
+				MsgEN:   "The TV did not accept 720p. The app opens anyway, at the current resolution.",
+			}, app)
+			l.mu.Unlock()
 		}
 	}
 
 	winW, winH := l.detectScreenSize()
 	if !isFF {
 		ensureBraveProfileClean(l.ProfileDir, winW, winH)
+		if needsWidevine(app) && !CheckWidevine(l.ProfileDir).Present {
+			// R2 P1-08: never packaged; Brave downloads it once. Say so instead of a generic site error.
+			w := CheckWidevine("")
+			l.mu.Lock()
+			l.setNoticeLocked(&LaunchError{
+				Code:    LaunchWidevineMiss,
+				Title:   "Falta la reproducción protegida",
+				Msg:     w.Msg,
+				TitleEN: "Protected playback is missing",
+				MsgEN:   w.MsgEN,
+			}, app)
+			l.mu.Unlock()
+		}
+	}
+
+	if isStremioWeb(targetURL) && !stremioServerUp() {
+		// R4: say it up front instead of a silent "no streaming services" page.
+		l.mu.Lock()
+		l.setNoticeLocked(stremioNotice(), app)
+		l.mu.Unlock()
 	}
 
 	var args []string
@@ -388,7 +428,7 @@ func (l *Launcher) LaunchAppWithState(id, overrideURL, statePath string, switchH
 			fmt.Sprintf("--window-size=%d,%d", winW, winH),
 		}
 		if hasRealHardwareGPU(l.Runner.HasDRM()) {
-			args = append(args, "--enable-features=VaapiVideoDecoder", "--ignore-gpu-blocklist")
+			args = append(args, hwDecodeArgs(gpuVendor("/sys/class/drm/card*/device/vendor"))...)
 		}
 		if app.Kind == "youtube" {
 			// Fuerza interfaz Smart TV Leanback (D-Pad nativo oscuro, cero pagina web de escritorio)
@@ -427,10 +467,19 @@ func (l *Launcher) LaunchAppWithState(id, overrideURL, statePath string, switchH
 		l.mu.Lock()
 		same := l.active == ph
 		out, mode, sw := l.savedOutput, l.savedMode, l.hdmi720pActive
+		reopen := false
 		if same {
 			// Still the active process: nobody called Stop, so the browser ended by itself.
-			if app.Kind != "browser" && time.Since(startedAt) < earlyExitWindow {
-				l.setLaunchErrorLocked(app)
+			if app.Kind != "browser" {
+				if time.Since(startedAt) < earlyExitWindow {
+					l.setLaunchErrorLocked(app)
+				} else if !l.crashRetried {
+					// R2 P1-06: crash in the middle of use. Reopen once; a second crash shows the notice.
+					l.crashRetried = true
+					reopen = true
+				} else {
+					l.setAppClosedLocked(app)
+				}
 			}
 			l.active = nil
 			l.activeApp = AppEntry{}
@@ -441,6 +490,13 @@ func (l *Launcher) LaunchAppWithState(id, overrideURL, statePath string, switchH
 		l.mu.Unlock()
 		if same && sw {
 			l.restoreHDMI(out, mode)
+		}
+		if reopen {
+			if _, err := l.launchApp(id, overrideURL, statePath, switchHDMI720p); err != nil {
+				l.mu.Lock()
+				l.setAppClosedLocked(app)
+				l.mu.Unlock()
+			}
 		}
 	}(proc)
 
@@ -469,7 +525,7 @@ func (l *Launcher) PlayStream(rawURL string, headers map[string]string, title st
 	return l.startMPV(rawURL, headers, title, false)
 }
 
-// PlayStreamEmbedded launches mpv fullscreen over an active standalone app (e.g. aegis-goplus) without killing it.
+// PlayStreamEmbedded launches mpv fullscreen over an active standalone app without killing it.
 func (l *Launcher) PlayStreamEmbedded(rawURL string, headers map[string]string, title string) error {
 	return l.startMPV(rawURL, headers, title, true)
 }
@@ -696,23 +752,28 @@ func parseWxH(mode string) (int, int, bool) {
 	return w, h, true
 }
 
-func (l *Launcher) trySwitchHDMI720p() (string, string, bool) {
+// trySwitchHDMI720p returns ok=true when it switched. failed=true when a switch was wanted and could not be done
+// (no 1280x720 mode, or xrandr refused it). Already at 720p or no xrandr is neither ok nor failed.
+func (l *Launcher) trySwitchHDMI720p() (output, prev string, ok, failed bool) {
 	xr, err := l.Runner.LookPath("xrandr")
 	if err != nil {
-		return "", "", false
+		return "", "", false, false
 	}
 	raw, err := l.Runner.Output(xr, []string{"--query"})
 	if err != nil {
-		return "", "", false
+		return "", "", false, true
 	}
 	out, cur, has720 := ParseXrandrActive(raw)
-	if out == "" || cur == "" || cur == "1280x720" || !has720 {
-		return "", "", false
+	if out == "" || cur == "" || cur == "1280x720" {
+		return "", "", false, false
+	}
+	if !has720 {
+		return "", "", false, true
 	}
 	if _, err := l.Runner.Output(xr, []string{"--output", out, "--mode", "1280x720"}); err != nil {
-		return "", "", false
+		return "", "", false, true
 	}
-	return out, cur, true
+	return out, cur, true, false
 }
 
 func (l *Launcher) restoreHDMI(output, mode string) {
@@ -762,18 +823,6 @@ func hasPulseAudioSocket() bool {
 	return false
 }
 
-func findGoPlusBinary(r Runner) (string, error) {
-	if p, err := r.LookPath("aegis-goplus"); err == nil && p != "" {
-		return p, nil
-	}
-	for _, c := range []string{"/usr/local/bin/aegis-goplus", "./aegis-goplus"} {
-		if st, err := os.Stat(c); err == nil && !st.IsDir() {
-			return c, nil
-		}
-	}
-	return "", errors.New("goplus_app_not_installed")
-}
-
 func resolveTVExtensionDir(statePath string) string {
 	cands := []string{
 		"/usr/local/share/aegis/assets/brave_aegis_tv",
@@ -798,9 +847,7 @@ func ensureBraveProfileClean(profileDir string, winW, winH int) {
 	_ = os.MkdirAll(profileDir, 0o755)
 	lsPath := filepath.Join(profileDir, "Local State")
 	ls := map[string]any{}
-	if raw, err := os.ReadFile(lsPath); err == nil {
-		_ = json.Unmarshal(raw, &ls)
-	}
+	readProfileJSON(lsPath, &ls)
 	brave, _ := ls["brave"].(map[string]any)
 	if brave == nil {
 		brave = map[string]any{}
@@ -827,17 +874,13 @@ func ensureBraveProfileClean(profileDir string, winW, winH int) {
 	}
 	uem["reporting_enabled"] = false
 	ls["user_experience_metrics"] = uem
-	if b, err := json.Marshal(ls); err == nil {
-		_ = os.WriteFile(lsPath, b, 0o644)
-	}
+	saveProfileJSON(lsPath, ls)
 
 	defDir := filepath.Join(profileDir, "Default")
 	_ = os.MkdirAll(defDir, 0o755)
 	prefPath := filepath.Join(defDir, "Preferences")
 	prefs := map[string]any{}
-	if raw, err := os.ReadFile(prefPath); err == nil {
-		_ = json.Unmarshal(raw, &prefs)
-	}
+	readProfileJSON(prefPath, &prefs)
 	br, _ := prefs["browser"].(map[string]any)
 	if br == nil {
 		br = map[string]any{}
@@ -864,7 +907,5 @@ func ensureBraveProfileClean(profileDir string, winW, winH int) {
 	prof["exit_type"] = "Normal"
 	prof["exited_cleanly"] = true
 	prefs["profile"] = prof
-	if b, err := json.Marshal(prefs); err == nil {
-		_ = os.WriteFile(prefPath, b, 0o644)
-	}
+	saveProfileJSON(prefPath, prefs)
 }

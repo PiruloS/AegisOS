@@ -19,17 +19,33 @@ import (
 
 const (
 	sessionCookie   = "aegis_session"
-	sessionTTL      = 12 * time.Hour
+	sessionTTL      = 2 * time.Hour // sliding: every use renews it (X-1)
 	maxLoginFails   = 5
 	loginFailWindow = 5 * time.Minute
 )
 
 // authLimiter blocks an address after too many wrong PINs. A 4-digit PIN has only 9000 values, so without it
 // a device on the network could try them all in minutes (over HTTP or by reconnecting the TCP remote).
+// On top of the per-address count there is a global one (S-6): too many wrong PINs from anybody in a minute
+// lock every address out, for a time that doubles each time it happens (1, 2, 4 ... 15 min). An attacker that
+// rotates addresses is stopped there. Cost: while it is attacked, the real phone also waits.
 type authLimiter struct {
-	mu    sync.Mutex
-	fails map[string][]time.Time
+	mu        sync.Mutex
+	fails     map[string][]time.Time
+	global    []time.Time
+	lockUntil time.Time
+	lastLock  time.Time
+	level     int
 }
+
+const (
+	maxLimiterKeys   = 1024 // X-3: most addresses remembered at once
+	globalFailMax    = 10   // wrong PINs from all addresses in globalFailWindow
+	globalFailWindow = time.Minute
+	globalLockBase   = time.Minute
+	globalLockMax    = 15 * time.Minute
+	globalLockMemory = 30 * time.Minute // quiet time after which the lock length starts over
+)
 
 func newAuthLimiter() *authLimiter {
 	return &authLimiter{fails: map[string][]time.Time{}}
@@ -50,18 +66,64 @@ func (l *authLimiter) recent(ip string, now time.Time) []time.Time {
 	return keep
 }
 
-// blocked reports whether ip must wait before trying again.
+// blocked reports whether ip must wait before trying again (its own count, or the global lock).
 func (l *authLimiter) blocked(ip string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.recent(ip, time.Now())) >= maxLoginFails
+	now := time.Now()
+	if now.Before(l.lockUntil) {
+		return true
+	}
+	return len(l.recent(ip, now)) >= maxLoginFails
 }
 
 func (l *authLimiter) fail(ip string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if len(l.fails) >= maxLimiterKeys {
+		if _, known := l.fails[ip]; !known {
+			l.evict(now)
+		}
+	}
 	l.fails[ip] = append(l.recent(ip, now), now)
+	var keep []time.Time
+	for _, t := range l.global {
+		if now.Sub(t) < globalFailWindow {
+			keep = append(keep, t)
+		}
+	}
+	l.global = append(keep, now)
+	if len(l.global) >= globalFailMax {
+		if now.Sub(l.lastLock) > globalLockMemory {
+			l.level = 0
+		}
+		d := globalLockBase << l.level
+		if d > globalLockMax || d <= 0 {
+			d = globalLockMax
+		}
+		if l.level < 16 {
+			l.level++
+		}
+		l.lockUntil, l.lastLock, l.global = now.Add(d), now, nil
+	}
+}
+
+// evict makes room: drops expired addresses, and if all are fresh the one whose last failure is oldest.
+func (l *authLimiter) evict(now time.Time) {
+	for ip := range l.fails {
+		l.recent(ip, now)
+	}
+	for len(l.fails) >= maxLimiterKeys {
+		oldest, first := "", true
+		var ot time.Time
+		for ip, ts := range l.fails {
+			if last := ts[len(ts)-1]; first || last.Before(ot) {
+				oldest, ot, first = ip, last, false
+			}
+		}
+		delete(l.fails, oldest)
+	}
 }
 
 func (l *authLimiter) reset(ip string) {
@@ -108,6 +170,7 @@ func (w *webSessions) valid(tok string) bool {
 		delete(w.tokens, tok)
 		return false
 	}
+	w.tokens[tok] = time.Now().Add(sessionTTL) // sliding renewal
 	return true
 }
 
@@ -164,10 +227,8 @@ func (s *Server) handleSecurity(w http.ResponseWriter, r *http.Request) {
 		s.cfg.SetPINRequired(req.RequirePIN)
 		if req.RequirePIN && !isLoopback(r) {
 			if tok := s.web.create(); tok != "" {
-				http.SetCookie(w, &http.Cookie{
-					Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true,
-					SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds()),
-				})
+				setSessionCookie(w, tok)
+
 			}
 		}
 		if !req.RequirePIN {
@@ -186,6 +247,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			return
 		}
 		if c, err := r.Cookie(sessionCookie); err == nil && s.web.valid(c.Value) {
+			setSessionCookie(w, c.Value) // the browser's copy lives as long as the server's
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -212,10 +274,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		case subtle.ConstantTimeCompare([]byte(strings.TrimSpace(r.PostForm.Get("pin"))), []byte(s.GetPIN())) == 1:
 			s.limiter.reset(ip)
 			if tok := s.web.create(); tok != "" {
-				http.SetCookie(w, &http.Cookie{
-					Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true,
-					SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds()),
-				})
+				setSessionCookie(w, tok)
+
 				http.Redirect(w, r, safeNext(r.PostForm.Get("next")), http.StatusSeeOther)
 				return
 			}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 const (
@@ -41,6 +42,8 @@ type GameEntry struct {
 	HasCover      bool   `json:"hasCover"`
 	Players       int    `json:"players"`
 	PlayersKnown  bool   `json:"playersKnown"` // false: no meta, gamelist.xml or name tag said how many; Players is a guess of 1
+	// MissingBios is filled by AnnotateMissingBios: firmware files this game needs and the box lacks (R2 P2-05).
+	MissingBios []string `json:"missingBios,omitempty"`
 }
 
 var SystemsOrder = []SystemSpec{
@@ -56,12 +59,12 @@ var SystemsOrder = []SystemSpec{
 	{Key: "virtualboy", Label: "Virtual Boy", Core: "mednafen_vb_libretro.so", ProfileFamily: "virtualboy", AccentColor: "#DC2626", Extensions: []string{".vb", ".vboy", ".zip"}},
 	{Key: "genesis", Label: "Mega Drive", Core: "genesis_plus_gx_libretro.so", ProfileFamily: "genesis", AccentColor: "#3B82F6", Extensions: []string{".md", ".smd", ".bin", ".gen", ".zip"}},
 	{Key: "sega32x", Label: "Sega 32X", Core: "picodrive_libretro.so", ProfileFamily: "genesis", AccentColor: "#2563EB", Extensions: []string{".32x", ".zip"}},
-	{Key: "segacd", Label: "Sega CD", Core: "genesis_plus_gx_libretro.so", ProfileFamily: "genesis", AccentColor: "#1D4ED8", Extensions: []string{".chd", ".cue", ".iso", ".m3u"}},
-	{Key: "saturn", Label: "Sega Saturn", Core: "mednafen_saturn_libretro.so", ProfileFamily: "saturn", AccentColor: "#0F766E", Extensions: []string{".chd", ".cue", ".iso", ".m3u"}},
+	{Key: "segacd", Label: "Sega CD", Core: "genesis_plus_gx_libretro.so", ProfileFamily: "genesis", AccentColor: "#1D4ED8", Extensions: []string{".chd", ".cue", ".iso", ".m3u", ".ccd", ".mdf"}},
+	{Key: "saturn", Label: "Sega Saturn", Core: "mednafen_saturn_libretro.so", ProfileFamily: "saturn", AccentColor: "#0F766E", Extensions: []string{".chd", ".cue", ".iso", ".m3u", ".ccd", ".mdf"}},
 	{Key: "sms", Label: "Master System", Core: "genesis_plus_gx_libretro.so", ProfileFamily: "sms", AccentColor: "#0EA5E9", Extensions: []string{".sms", ".zip"}},
 	{Key: "gg", Label: "Game Gear", Core: "genesis_plus_gx_libretro.so", ProfileFamily: "sms", AccentColor: "#EC4899", Extensions: []string{".gg", ".zip"}},
 	{Key: "sg1000", Label: "SG-1000", Core: "genesis_plus_gx_libretro.so", ProfileFamily: "sms", AccentColor: "#38BDF8", Extensions: []string{".sg", ".zip"}},
-	{Key: "pce", Label: "PC Engine", Core: "mednafen_pce_fast_libretro.so", ProfileFamily: "pce", AccentColor: "#F97316", Extensions: []string{".pce", ".cue", ".chd", ".zip", ".m3u"}},
+	{Key: "pce", Label: "PC Engine", Core: "mednafen_pce_fast_libretro.so", ProfileFamily: "pce", AccentColor: "#F97316", Extensions: []string{".pce", ".cue", ".chd", ".zip", ".m3u", ".ccd"}},
 	{Key: "supergrafx", Label: "SuperGrafx", Core: "mednafen_pce_fast_libretro.so", ProfileFamily: "pce", AccentColor: "#FB923C", Extensions: []string{".sgx", ".pce", ".zip"}},
 	{Key: "ps1", Label: "PlayStation", Core: "pcsx_rearmed_libretro.so", ProfileFamily: "ps1", AccentColor: "#38BDF8", Extensions: []string{".chd", ".cue", ".iso", ".pbp", ".m3u", ".ccd", ".mdf"}},
 	{Key: "psp", Label: "PSP", Core: "ppsspp_libretro.so", ProfileFamily: "psp", AccentColor: "#0284C7", NeedsGPU: true, Extensions: []string{".iso", ".cso", ".pbp", ".chd"}},
@@ -119,9 +122,9 @@ var arcadeAliases = map[string]string{
 }
 
 var (
-	reLegacyRom   = regexp.MustCompile(`.*[_-][cpsmv]\d+\.(rom|bin)$`)
-	reModernRom   = regexp.MustCompile(`^\d{3}-[cpsmv]\d+\.[cpsmv]\d+$`)
-	reTagParens   = regexp.MustCompile(`\s*[\(\[][^\)\]]*[\)\]]`)
+	reLegacyRom = regexp.MustCompile(`.*[_-][cpsmv]\d+\.(rom|bin)$`)
+	reModernRom = regexp.MustCompile(`^\d{3}-[cpsmv]\d+\.[cpsmv]\d+$`)
+	reTagParens = regexp.MustCompile(`\s*[\(\[][^\)\]]*[\)\]]`)
 )
 
 // GetSystemSpec returns the SystemSpec matching key (case-insensitive).
@@ -136,7 +139,30 @@ func GetSystemSpec(key string) (SystemSpec, bool) {
 }
 
 // IsLegacyMame2003Zip inspects ZIP entries to distinguish MAME2003 sets from modern FBNeo sets.
+// The answer is remembered per file (path, size, modified time) so a rescan does not reopen 9,000 zips.
 func IsLegacyMame2003Zip(zipPath string) bool {
+	st, err := os.Stat(zipPath)
+	if err != nil {
+		return false
+	}
+	k := legacyKey{zipPath, st.Size(), st.ModTime().UnixNano()}
+	if v, ok := legacyZipIndex.Load(k); ok {
+		return v.(bool)
+	}
+	v := isLegacyMame2003ZipDisk(zipPath)
+	legacyZipIndex.Store(k, v)
+	return v
+}
+
+type legacyKey struct {
+	path string
+	size int64
+	mod  int64
+}
+
+var legacyZipIndex sync.Map
+
+func isLegacyMame2003ZipDisk(zipPath string) bool {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return false

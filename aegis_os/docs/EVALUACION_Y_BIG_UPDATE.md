@@ -19,7 +19,7 @@ Lo que no se probo en un equipo real se marca con (?) y se castiga.
 | 9 | APK de control | 6 (?) | Mando virtual personalizable, L3/R3, palanca derecha, herramientas de emulador, modo web. Compila y esta firmado, pero nunca se probo en un celular. | Probar en celular + vibracion + teclado + enviar archivos |
 | 10 | Humanizar (lenguaje, guia, calidez) | 4 | Mensajes de importacion en palabras simples: bien. Pero no hay selector de idioma (0 referencias a idioma en la UI), no hay ayuda en pantalla ni leyenda de botones, y los errores de la TV no dicen como arreglarlos. | Idioma, ayuda contextual, errores con solucion |
 | 11 | Accesibilidad | 2 | Solo 3 tamanos. Sin modo daltonico, sin letra grande real, sin lector de pantalla, sin teclado alternativo para mandos. | Letra grande, alto contraste, daltonismo |
-| 12 | Documentacion y comunidad | 3 | Solo `README.md`. Sin guia de usuario, sin CHANGELOG, sin lista de equipos probados, carpeta `extras/nuvio-tcl` de otro proyecto dentro. | Guia corta, CHANGELOG, tabla de compatibilidad |
+| 12 | Documentacion y comunidad | 3 | Solo `README.md`. Sin guia de usuario, sin CHANGELOG, sin lista de equipos probados, carpeta `extras/aegis-streaming` (app de referencia, de otro proyecto) dentro. | Guia corta, CHANGELOG, tabla de compatibilidad |
 
 **Nota global: 5,2 / 10.** Es un buen motor (importar, seguridad, control remoto) con una capa de uso diario floja (mandos, idioma, ayuda) y sin pruebas en equipo real.
 
@@ -79,7 +79,7 @@ Lo que no se probo en un equipo real se marca con (?) y se castiga.
 
 ### Oleada 6: Documentacion y orden (sube area 12)
 - Guia de usuario de 1 pagina con capturas, `CHANGELOG.md`, tabla "equipos probados".
-- Mover `extras/nuvio-tcl` a su propio repositorio.
+- Mover `extras/aegis-streaming` a su propio repositorio.
 
 ## 4. Orden recomendado
 

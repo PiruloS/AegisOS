@@ -36,11 +36,12 @@ static void test_page_changes() {
     PowerPage p;
     p.start(f.env, 0, "", false);
     f.answer(kCapsAll);
-    // right on "idle": Nunca -> 30 min
+    // right on "idle": Nunca -> 15 min
     p.on_step(1, f.env);
-    assert(f.last() == R"({"cmd":"power_set","key":"idle_off_min","value":30})");
-    f.answer(R"({"ok":true,"cmd":"power_set","power":{"idle_off_min":30,"profile":"","wol":false}})");
-    assert(p.idle == 30 && p.items()[0].value == "30 min");
+    assert(f.last() == R"({"cmd":"power_set","key":"idle_off_min","value":15})");
+    f.answer(R"({"ok":true,"cmd":"power_set","power":{"idle_off_min":15,"profile":"","wol":false}})");
+    assert(p.idle == 15 && p.items()[0].value == "15 min");
+    assert(aegis::advui::idle_label(45) == "45 min" && aegis::advui::idle_label(0) == "Nunca");  // 0.9.0 A#2: the real value
     p.on_step(-1, f.env);  // back to Nunca (the daemon will say so)
     assert(f.last().find("\"value\":0") != std::string::npos);
     f.answer(R"({"ok":true,"power":{"idle_off_min":0,"profile":"","wol":false}})");

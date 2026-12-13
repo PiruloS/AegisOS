@@ -128,7 +128,7 @@ type UIPrefResponse struct {
 	State   state.State `json:"state"`
 }
 
-// uiPrefCommand answers ui_pref_set {key, value}. Only key "overscan" exists: value 0 to 10 (percent of safe margin
+// uiPrefCommand answers ui_pref_set {key, value}. Only key "overscan" exists: value 0 to 15 (percent of safe margin
 // on each side; state.json "ui_overscan"). The TV reads it from state and keeps its content inside the margin.
 func uiPrefCommand(line, statePath string) []byte {
 	var req struct {

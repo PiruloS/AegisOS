@@ -303,7 +303,7 @@ func TestW7UIOverscan(t *testing.T) {
 	if r := call(t, uiPrefCommand(`{"cmd":"ui_pref_set","key":"overscan","value":5}`, sp)); r["ok"] != true || state.Load(sp).UIOverscan != 5 {
 		t.Fatalf("%v", r)
 	}
-	for _, bad := range []string{`{"key":"overscan","value":11}`, `{"key":"overscan","value":-1}`, `{"key":"overscan","value":2.5}`, `{"key":"overscan","value":"3"}`} {
+	for _, bad := range []string{`{"key":"overscan","value":16}`, `{"key":"overscan","value":-1}`, `{"key":"overscan","value":2.5}`, `{"key":"overscan","value":"3"}`} {
 		if r := call(t, uiPrefCommand(bad, sp)); r["ok"] != false || r["error"] != "invalid_value" {
 			t.Fatalf("%s: %v", bad, r)
 		}

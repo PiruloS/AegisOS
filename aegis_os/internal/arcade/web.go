@@ -59,7 +59,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func (wm *WebManager) handleStatus(w http.ResponseWriter, r *http.Request) {
-	games := wm.Repo.ScanGames()
+	games := wm.Repo.AnnotateMissingBios(wm.Repo.ScanGames())
 	counts := make(map[string]int)
 	for _, g := range games {
 		counts[g.SystemKey]++
@@ -113,6 +113,7 @@ func (wm *WebManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 			"pcecd":  wm.Repo.IsBiosPresent("syscard3.pce", ""),
 		},
 		"biosGaps": BiosGaps(wm.Repo, counts),
+		"biosRows": BiosRows(wm.Repo, counts),
 		"systems":  systems,
 		"games":    games,
 	})
@@ -372,11 +373,10 @@ th{color:var(--muted);font-weight:600}
 <script>
 async function refresh(){
 const r=await fetch('/api/arcade/status');const d=await r.json();
-const b=d.bios;document.getElementById('bios').innerHTML=
-"<span class='tag "+(b.neogeo?"ok":"miss")+"'>Neo Geo BIOS (neogeo.zip): "+(b.neogeo?"Lista":"Falta")+"</span>"
-+"<span class='tag ok'>PS1 BIOS: "+(b.ps1?"Externa OK":"HLE Lista")+"</span>"
-+"<span class='tag "+(b.pcecd?"ok":"miss")+"'>PCE-CD (syscard3): "+(b.pcecd?"Lista":"Opcional")+"</span>"
-+(d.biosGaps||[]).map(g=>"<span class='tag miss'>"+(g.level==="required"?"Falta BIOS":"BIOS recomendada")+" - "+esc(g.label)+": "+esc(g.files.join(" o "))+"</span>").join("");
+const st={present:["ok","Lista"],missing:["miss","Falta"],optional:["ok","Opcional"]};
+document.getElementById('bios').innerHTML=(d.biosRows||[]).map(r=>{const s=st[r.state]||st.optional;
+const f=r.files.map(g=>(g.met?"":"<b>")+esc(g.files.join(" o "))+(g.met?"":"</b>")).join(", ");
+return "<span class='tag "+s[0]+"'>"+esc(r.label)+": "+s[1]+" ("+f+")</span>";}).join("")||"<span class='tag ok'>Sin BIOS que revisar</span>";
 if(!d.games.length){document.getElementById('games').innerHTML='<p class=msg>Sin juegos cargados aun.</p>';return;}
 let h='<table><tr><th>Juego</th><th>Consola</th><th>Jug.</th><th>Core</th><th>Caratula</th><th></th></tr>';
 for(const g of d.games){h+="<tr><td>"+esc(g.title)+"</td><td>"+esc(g.systemLabel)+"</td><td>"+(g.playersKnown?g.players:g.players+"?")+"</td><td>"+esc(g.coreName)+"</td><td>"+(g.hasCover?'Si':'Pendiente')+"</td>"

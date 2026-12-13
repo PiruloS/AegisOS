@@ -117,7 +117,7 @@ func RestoreFromSafeMode(statePath string) error {
 // Energy choices of wave 7 (state.json "power"). Missing = defaults, so an old state.json still loads.
 
 // IdleOffChoices are the minutes without pad input after which the TV counts down and powers the box off (0 = never).
-var IdleOffChoices = []int{0, 30, 60, 120, 240}
+var IdleOffChoices = []int{0, 15, 30, 60, 120, 240} // 0.9.0: 15 min added (the TV offers it)
 
 // Power profiles: they pick a CPU governor ("" = leave the CPU as the kernel has it).
 var PowerProfiles = []string{"", "saver", "balanced", "performance"}
@@ -207,9 +207,9 @@ func toInt(v any) (int, bool) {
 }
 
 // MaxOverscanPct is the largest safe margin the TV can keep on each side.
-const MaxOverscanPct = 10
+const MaxOverscanPct = 15
 
-// SetUIOverscan saves the safe margin (0 to 10 percent). Another value is refused.
+// SetUIOverscan saves the safe margin (0 to 15 percent). Another value is refused.
 func SetUIOverscan(path string, pct int) (State, error) {
 	st := Load(path)
 	if pct < 0 || pct > MaxOverscanPct {

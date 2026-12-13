@@ -1,8 +1,10 @@
 ﻿<#
 .SYNOPSIS
-  Compila y firma AegisRemote.apk y lo copia a aegis_os\assets.
+  Compila y firma AegisRemote.apk y deja el resultado en out\AegisRemote.apk.
   Variables de entorno: ANDROID_SDK_ROOT (SDK de Android), JAVA_HOME (JDK),
-  AEGIS_KEYSTORE (archivo .jks), AEGIS_KEYSTORE_PASS (clave), AEGIS_KEY_ALIAS (opcional, por defecto "aegis").
+  Llave de firma: por defecto D:\AegisOS\keys\aegisremote.jks (alias aegisremote) y su clave en aegisremote.pass,
+  en la misma carpeta (fuera del repo). Se pueden cambiar con AEGIS_KEYSTORE, AEGIS_KEYSTORE_PASS (la clave) y AEGIS_KEY_ALIAS.
+  AEGIS_COPY_ASSETS=1 copia ademas el APK a aegis_os\assets (por defecto NO: lo copia quien arma el ISO).
 #>
 $ErrorActionPreference = "Stop"
 
@@ -28,8 +30,11 @@ $DexDir   = Join-Path $BuildDir "dex"
 $OutDir   = Join-Path $Root "out"
 $Keystore = $env:AEGIS_KEYSTORE
 $KeyPass  = $env:AEGIS_KEYSTORE_PASS
-$KeyAlias = if ($env:AEGIS_KEY_ALIAS) { $env:AEGIS_KEY_ALIAS } else { "aegis" }
-if (-not $Keystore -or -not $KeyPass) { throw "Define AEGIS_KEYSTORE y AEGIS_KEYSTORE_PASS." }
+$KeyDir   = Join-Path (Split-Path -Parent $PSScriptRoot) "keys"
+if (-not $Keystore) { $Keystore = Join-Path $KeyDir "aegisremote.jks" }
+if (-not $KeyPass -and (Test-Path (Join-Path $KeyDir "aegisremote.pass"))) { $KeyPass = ([IO.File]::ReadAllText((Join-Path $KeyDir "aegisremote.pass"))).Trim() }
+$KeyAlias = if ($env:AEGIS_KEY_ALIAS) { $env:AEGIS_KEY_ALIAS } else { "aegisremote" }
+if (-not (Test-Path $Keystore) -or -not $KeyPass) { throw "Falta la llave: $Keystore y su clave (keys\aegisremote.pass o AEGIS_KEYSTORE_PASS)." }
 
 Remove-Item -Recurse -Force $BuildDir -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $GenDir, $ObjDir, $ResFlat, $DexDir, $OutDir | Out-Null
@@ -74,15 +79,23 @@ $FinalApk   = Join-Path $OutDir "AegisRemote.apk"
 & $Zipalign -f -p 4 $DexApk $AlignedApk
 if ($LASTEXITCODE -ne 0) { throw "zipalign fallo" }
 
-& $Apksigner sign --ks $Keystore --ks-key-alias $KeyAlias --ks-pass "pass:$KeyPass" --key-pass "pass:$KeyPass" --out $FinalApk $AlignedApk
+# R4-c B-5: the key goes through an environment variable of this process only, never on the command line
+$env:AEGIS_APKSIGN_PASS = $KeyPass
+try {
+    & $Apksigner sign --ks $Keystore --ks-key-alias $KeyAlias --ks-pass env:AEGIS_APKSIGN_PASS --key-pass env:AEGIS_APKSIGN_PASS --out $FinalApk $AlignedApk
+} finally {
+    Remove-Item Env:\AEGIS_APKSIGN_PASS -ErrorAction SilentlyContinue
+}
 if ($LASTEXITCODE -ne 0) { throw "apksigner sign fallo" }
 & $Apksigner verify --verbose $FinalApk
 if ($LASTEXITCODE -ne 0) { throw "apksigner verify fallo" }
 
-# Arbol de Aegis OS, junto a esta carpeta (aegis_os\assets).
+# Solo con AEGIS_COPY_ASSETS=1 (el integrador del ISO copia el APK; no se toca por defecto).
 $LinuxAssets    = Join-Path (Split-Path -Parent $PSScriptRoot) "aegis_os\assets"
-New-Item -ItemType Directory -Force -Path $LinuxAssets | Out-Null
-Copy-Item $FinalApk (Join-Path $LinuxAssets "AegisRemote.apk") -Force
+if ($env:AEGIS_COPY_ASSETS -eq "1") {
+    New-Item -ItemType Directory -Force -Path $LinuxAssets | Out-Null
+    Copy-Item $FinalApk (Join-Path $LinuxAssets "AegisRemote.apk") -Force
+}
 
 $Info = Get-Item $FinalApk
-Write-Host "[5/5] [OK] AegisRemote.apk ($([math]::Round($Info.Length / 1KB, 1)) KB) copiado a $LinuxAssets"
+Write-Host "[5/5] [OK] AegisRemote.apk ($([math]::Round($Info.Length / 1KB, 1)) KB) en $OutDir"

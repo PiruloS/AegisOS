@@ -26,6 +26,8 @@ struct ImportProgressUI {
     bool has_bios = false;
     long long b_copied = 0, b_present = 0, b_unknown = 0, b_bad = 0;
     std::vector<BiosMissing> b_missing;
+    // 0.9.0 R3: discs the daemon could not tell the console of: import_progress.unclassified[] = {name, path}
+    std::vector<std::pair<std::string, std::string>> unclassified;
 };
 
 inline ImportProgressUI parse_import_progress(const std::string& arc_obj) {
@@ -50,6 +52,10 @@ inline ImportProgressUI parse_import_progress(const std::string& arc_obj) {
             bm.files = detail::split_strings(detail::extract_slice(m, "files", '[', ']'));
             if (!bm.label.empty()) p.b_missing.push_back(bm);
         }
+    }
+    for (const auto& u : detail::split_objects(detail::extract_slice(head, "unclassified", '[', ']'))) {
+        const std::string path = detail::extract_str(u, "path", "");
+        if (!path.empty()) p.unclassified.push_back({detail::extract_str(u, "name", path), path});
     }
     p.active = detail::extract_bool(head, "active", false);
     p.partial = detail::extract_bool(head, "total_partial", false);

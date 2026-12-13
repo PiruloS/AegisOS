@@ -14,12 +14,18 @@ namespace advui {
 
 inline std::string idle_label(int min) {
     switch (min) {
-        case 30: return "30 min";
+        case 0: return "Nunca";
         case 60: return "1 hora";
         case 120: return "2 horas";
         case 240: return "4 horas";
-        default: return "Nunca";
+        default: return std::to_string(min) + " min";  // 0.9.0: the real value (15, 30, or 45 set by hand), never "Nunca"
     }
+}
+
+// 0.9.0: the choices the daemon accepts (state.IdleOffChoices); 0 = never.
+inline const std::vector<int>& idle_choices() {
+    static const std::vector<int> c{0, 15, 30, 60, 120, 240};
+    return c;
 }
 
 inline std::string profile_label(const std::string& p) {
@@ -86,7 +92,7 @@ public:
         if (busy) return false;
         Row r = row_at(foc);
         if (r == Row::IDLE) {
-            const std::vector<int> c{0, 30, 60, 120, 240};
+            const std::vector<int> c = idle_choices();
             std::vector<std::string> l;
             int cur = 0;
             for (size_t k = 0; k < c.size(); ++k) { l.push_back(idle_label(c[k])); if (c[k] == idle) cur = int(k); }
@@ -146,12 +152,13 @@ private:
         Row r = row_at(foc);
         std::string key, val;
         if (r == Row::IDLE) {
-            static const int c[5] = {0, 30, 60, 120, 240};
+            const std::vector<int>& c = idle_choices();
+            const int n = int(c.size());
             int i = 0;
-            for (int k = 0; k < 5; ++k) if (c[k] == idle) i = k;
-            i = ((i + d) % 5 + 5) % 5;
+            for (int k = 0; k < n; ++k) if (c[size_t(k)] == idle) i = k;
+            i = ((i + d) % n + n) % n;
             key = "idle_off_min";
-            val = std::to_string(c[i]);
+            val = std::to_string(c[size_t(i)]);
         } else if (r == Row::PROFILE) {
             auto ch = profile_choices();
             int n = int(ch.size()), i = 0;

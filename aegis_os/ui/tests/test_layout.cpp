@@ -295,10 +295,10 @@ int main() {
     }
 
     // Rows that react to left / right (the pad reset row says "(< reinicia)": left must reach it).
-    assert(aegis::settings_row_is_horizontal(1, 7));
+    assert(!aegis::settings_row_is_horizontal(1, 7));  // pad buttons: Enter only, Left goes back (review 090 M3)
     assert(aegis::settings_row_is_horizontal(1, 8) && aegis::settings_row_is_horizontal(1, 5) && aegis::settings_row_is_horizontal(1, 6));
     assert(aegis::settings_row_is_horizontal(0, 6) && aegis::settings_row_is_horizontal(0, 8));
-    assert(aegis::settings_row_is_horizontal(3, 4) && aegis::settings_row_is_horizontal(4, 7));
+    assert(aegis::settings_row_is_horizontal(3, 4) && !aegis::settings_row_is_horizontal(4, 7));  // PIN: Enter only (M2)
     assert(!aegis::settings_row_is_horizontal(1, 3) && !aegis::settings_row_is_horizontal(4, 5) && !aegis::settings_row_is_horizontal(0, 7));
     assert(!aegis::settings_row_is_horizontal(9, 0));
 
@@ -338,10 +338,10 @@ int main() {
         assert(s5.height - (s5.hint_y + s5.hint_h) >= 36);  // the legend stays inside the safe area
         // Wave 7 (review M-2): the TV margin rules when it is set, even below the accessibility margin (5 % by default).
     assert(aegis::effective_safe_pct(5, 0) == 5 && aegis::effective_safe_pct(5, 2) == 2 && aegis::effective_safe_pct(5, 8) == 8);
-    assert(aegis::effective_safe_pct(0, 0) == 0 && aegis::effective_safe_pct(3, 99) == 10);
+    assert(aegis::effective_safe_pct(0, 0) == 0 && aegis::effective_safe_pct(3, 99) == 15);
     auto s10 = aegis::compute_layout(1920, 1080, 100, 10);
         assert(s10.margin == 192 && s10.top_y == 108);
-        assert(aegis::compute_layout(1280, 720, 100, 99).margin == aegis::compute_layout(1280, 720, 100, 10).margin);  // clamped
+        assert(aegis::compute_layout(1280, 720, 100, 99).margin == aegis::compute_layout(1280, 720, 100, 15).margin);  // clamped
         assert(s5.content_h >= 240);
 
         // Thick focus: only borders of 2 px or more grow.

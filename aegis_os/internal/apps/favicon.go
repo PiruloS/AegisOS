@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -40,6 +41,7 @@ const BraveExtensionsPolicy = `{
   "BraveWalletDisabled": true,
   "BraveVPNDisabled": true,
   "BraveAIChatEnabled": false,
+  "ClipboardAllowedForUrls": [],
   "MetricsReportingEnabled": false,
   "DefaultBrowserSettingEnabled": false,
   "PasswordManagerEnabled": false,
@@ -50,11 +52,24 @@ const BraveExtensionsPolicy = `{
 }
 `
 
+// BravePolicyFor returns the policy with the clipboard open ONLY for the origin of the app that is being launched
+// (review 0.9.0 M-1: it used to be every http and https site). An empty or odd URL leaves the clipboard closed.
+func BravePolicyFor(appURL string) string {
+	list := "[]"
+	if u, err := url.Parse(strings.TrimSpace(appURL)); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+		if b, err := json.Marshal([]string{u.Scheme + "://" + u.Host}); err == nil {
+			list = string(b)
+		}
+	}
+	return strings.Replace(BraveExtensionsPolicy, `"ClipboardAllowedForUrls": []`, `"ClipboardAllowedForUrls": `+list, 1)
+}
+
 // EnsureBravePolicies writes managed extension policies when /etc/brave/policies/managed is writable.
-func EnsureBravePolicies() {
+// appURL is the app being launched (clipboard origin); "" keeps the clipboard closed.
+func EnsureBravePolicies(appURL string) {
 	dir := "/etc/brave/policies/managed"
 	if err := os.MkdirAll(dir, 0o755); err == nil {
-		_ = os.WriteFile(filepath.Join(dir, "aegis_extensions.json"), []byte(BraveExtensionsPolicy), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "aegis_extensions.json"), []byte(BravePolicyFor(appURL)), 0o644)
 	}
 }
 

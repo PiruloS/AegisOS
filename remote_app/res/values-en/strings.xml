@@ -57,10 +57,12 @@
     <string name="media_prev">Previous</string>
     <string name="media_play_pause">Play / Pause</string>
     <string name="media_next">Next</string>
+    <string name="quick_games">Games home</string>
+    <string name="quick_browser">Browser</string>
+    <string name="apps_empty">Looking for the TV apps... If none show up, update Aegis OS on the TV.</string>
     <string name="quick_access">QUICK ACCESS</string>
     <string name="gyro_off">Air Mouse (Gyro): OFF</string>
     <string name="gyro_on">Air Mouse (Gyro): ON</string>
-    <string name="mouse_click">Click</string>
     <string name="mouse_right">Right</string>
     <string name="touchpad">Touchpad</string>
     <string name="touchpad_hint">Swipe to move the cursor  •  Tap to click  •  2 fingers to scroll</string>
@@ -111,11 +113,6 @@
     <string name="hud_player">Player %1$d</string>
     <string name="hud_no_player">No free gamepad</string>
     <string name="hud_pad_title">Gamepad: %1$s  •  %2$s  •  %3$s</string>
-    <string name="app_goplus_desc">Live TV and channels</string>
-    <string name="app_smarttube_desc">YouTube TV without ads</string>
-    <string name="app_kodi_desc">Media center</string>
-    <string name="app_tvbro_desc">TV web browser</string>
-    <string name="app_retroarch_desc">Emulators and Arcade</string>
     <string name="dock_unfold">Show the bottom Dock (WebOS menu)</string>
     <string name="conn_closed">Connection closed</string>
     <string name="reconnect_lost">Connection lost. Reconnecting...</string>

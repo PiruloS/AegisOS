@@ -13,8 +13,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"os"
 	"os/exec"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -26,8 +29,49 @@ type sysPower struct {
 	live    func() bool
 	backup  func() bool // runs filetool -b; only called on the installed system
 	before  func()      // Wake-on-LAN
+	stop    func()      // stops the running game and app (nil in tests)
+	mounts  bool        // try "umount -a -r" with a time cap before the forced step
 	grace   time.Duration
 	backTmo time.Duration
+	step    func(string) // step log; nil = log.Printf only
+}
+
+// shutdownLogPath keeps the steps of the last shutdown, so a hang can be read on the next boot.
+var shutdownLogPath = "/home/tc/.aegis/shutdown.log"
+
+func (p *sysPower) note(s string) {
+	log.Printf("aegisd: shutdown step: %s", s)
+	if p.step != nil {
+		p.step(s)
+	}
+}
+
+func fileStep(s string) {
+	if f, err := os.OpenFile(shutdownLogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		_, _ = f.WriteString(time.Now().Format(time.RFC3339) + " " + s + "\n")
+		_ = f.Sync()
+		_ = f.Close()
+	}
+}
+
+// stopApps stops the game and the app with a 5 s cap, so a stuck child cannot hold the shutdown.
+func stopRunningApps() {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer recoverTo("shutdown_stop")
+		if powerArc != nil {
+			powerArc.Stop()
+		}
+		if powerApp != nil {
+			powerApp.Stop()
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		log.Printf("aegisd: stopping apps took too long, going on")
+	}
 }
 
 var shutdownBusy atomic.Bool
@@ -48,6 +92,9 @@ func realSysPower() *sysPower {
 		live:    func() bool { return !installedSystem() },
 		backup:  state.PersistBackup,
 		before:  w7BeforePoweroff,
+		stop:    stopRunningApps,
+		mounts:  installedSystem(), // live media: the USB is the system itself, leave it to poweroff -f
+		step:    fileStep,
 		grace:   30 * time.Second,
 		backTmo: 15 * time.Second,
 	}
@@ -63,8 +110,13 @@ func (p *sysPower) do(verb string) {
 	}
 	defer shutdownBusy.Store(false)
 	live := p.live()
+	p.note(verb + " start live=" + strconv.FormatBool(live))
 	if verb == "poweroff" && p.before != nil {
 		p.before()
+	}
+	if p.stop != nil {
+		p.stop()
+		p.note("apps stopped")
 	}
 	if !live && p.backup != nil {
 		done := make(chan struct{})
@@ -76,13 +128,19 @@ func (p *sysPower) do(verb string) {
 		}
 	}
 	_ = p.run(10*time.Second, "sync")
+	p.note("sync done")
 	bin := "/sbin/" + verb
 	if !live {
 		if p.run(10*time.Second, "sudo", "-n", bin) == nil {
 			time.Sleep(p.grace) // init is stopping everything; if we are still here it hung
 		}
 	}
-	log.Printf("aegisd: %s now (live=%v)", verb, live)
+	if p.mounts {
+		// The normal way did not stop us. Remount every disk read-only (8 s cap) so the forced step cannot corrupt ROM disks.
+		err := p.run(8*time.Second, "sudo", "-n", "umount", "-a", "-r")
+		p.note("umount -a -r err=" + fmt.Sprint(err))
+	}
+	p.note("forced " + verb)
 	if p.run(10*time.Second, "sudo", "-n", bin, "-f") != nil {
 		_ = p.run(10*time.Second, bin, "-f") // aegisd runs as root on some setups
 	}

@@ -3,8 +3,8 @@ package main
 import (
 	"archive/zip"
 	"encoding/json"
-	"strings"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"aegis/internal/apps"

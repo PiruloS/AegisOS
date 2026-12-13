@@ -201,6 +201,33 @@ public final class LogicTests {
         }
         check(scanned > 20, "se escanearon los layouts y drawables (" + scanned + ")");
 
+        // Lista de apps de la TV (R4 limpieza): ids y nombres limpios.
+        check(Protocol.validAppId("jellyfin") && Protocol.validAppId("app_store") && !Protocol.validAppId("") && !Protocol.validAppId("a b") && !Protocol.validAppId("x;y"), "validAppId");
+        check(Protocol.cleanAppName("  Net\u0000flix \n  TV  ").equals("Net flix TV") && Protocol.cleanAppName("A\uFFFDB").equals("A B"), "cleanAppName quita controles y U+FFFD");
+        check(Protocol.cleanAppName(null).isEmpty() && Protocol.cleanAppName(new String(new char[90]).replace('\0', 'x')).length() == 40, "cleanAppName limites");
+
+        // Letras rotas y marcas ajenas: ningun texto de la app (src y res) puede tener U+FFFD, mojibake (Ã, â€, Â) ni
+        // nombres de apps Android que AegisOS no tiene.
+        String[] brands = {"goplus", "gnulat", "golite", "smarttube", "phlox", "tvbro", "tv bro", "xbmc", "kodi"};
+        int texts = 0;
+        for (String dir : new String[]{"res", "src"}) {
+            java.util.List<java.io.File> todo = new java.util.ArrayList<>();
+            todo.add(new java.io.File(dir));
+            while (!todo.isEmpty()) {
+                java.io.File f = todo.remove(todo.size() - 1);
+                java.io.File[] kids = f.listFiles();
+                if (kids != null) { for (java.io.File k : kids) todo.add(k); continue; }
+                if (!(f.getName().endsWith(".xml") || f.getName().endsWith(".java"))) continue;
+                String s;
+                try { s = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8"); } catch (Exception e) { check(false, "no se pudo leer " + f); continue; }
+                texts++;
+                check(!s.matches("(?s).*(\uFFFD|\u00C3[\u0080-\u00BF]|\u00E2\u20AC|\u00C2[\u0080-\u00BF]).*"), "letras rotas en " + f.getPath());
+                String low = s.toLowerCase();
+                for (String b : brands) check(!low.contains(b), "marca ajena '" + b + "' en " + f.getPath());
+            }
+        }
+        check(texts > 15, "se revisaron los textos (" + texts + ")");
+
         System.out.println(n + " comprobaciones, " + fails + " fallos");
         System.exit(fails == 0 ? 0 : 1);
     }

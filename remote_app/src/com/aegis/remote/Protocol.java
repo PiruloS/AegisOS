@@ -19,6 +19,18 @@ public final class Protocol {
         return Math.max(Math.max(version, 0), Math.max(protocolVersion, 0));
     }
 
+    /** Un id de app de la TV: 1 a 64 letras, numeros, punto, guion o guion bajo. */
+    public static boolean validAppId(String id) {
+        return id != null && id.matches("[A-Za-z0-9._-]{1,64}");
+    }
+
+    /** Nombre de app para mostrar: sin controles, sin espacios de sobra, hasta 40 letras. */
+    public static String cleanAppName(String name) {
+        if (name == null) return "";
+        String n = name.replaceAll("[\\p{Cntrl}\\uFFFD]", " ").replaceAll("\\s+", " ").trim();
+        return n.length() > 40 ? n.substring(0, 40).trim() : n;
+    }
+
     public static boolean needsUpdate(int serverVersion) {
         return serverVersion > SUPPORTED;
     }

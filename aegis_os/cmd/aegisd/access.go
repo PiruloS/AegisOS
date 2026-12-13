@@ -10,7 +10,6 @@ import (
 // Wave 5, accessibility: three TV display choices that the TV reads from status.access and changes with
 // set_access. They live in their own file next to state.json (the state package is not part of this wave). The USB backup saves it (backup_cmds.go).
 
-
 // AccessPrefs is what status.access carries.
 type AccessPrefs struct {
 	// SafePct is the margin kept free around the picture, in percent of the screen (0, 3, 5, 7 or 10).

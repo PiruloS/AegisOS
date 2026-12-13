@@ -3,6 +3,28 @@
 Formato: lo nuevo arriba. "VM" es la maquina virtual QEMU de `build/aegisctl.py`; "sin probar en equipo"
 quiere decir que solo pasaron las pruebas automaticas y la VM, no un equipo, mando o celular reales.
 
+## 0.9.0 (Beta: menos caidas, mas velocidad y mas opciones)
+
+Beta, acceso anticipado: AegisOS está en desarrollo. Puede fallar y cambiar de una versión a otra. Probado en máquina virtual y en pocos equipos reales.
+
+- **Mucho mas rapido con miles de juegos:** la lista de 9.000 ROMs se calcula una vez (antes copiaba todo en cada cuadro) y el escaneo baja de 7,4 s a 0,6 s (prueba con 9.100 ROMs falsos).
+- **Menos caidas:** si un comando del sistema falla, aegisd responde un error y sigue vivo. Si la TV se congela, se reinicia sola; si Xorg se cae, se levanta de nuevo (a la tercera reinicia el equipo una vez). El apagado cierra juegos y discos con calma. Los ajustes se guardan con copia de respaldo (`.bak`).
+- **Inicio con 3 filas:** heroe, "Continuar jugando" (hasta 5 juegos recientes) y apps. Boton Energia arriba a la derecha.
+- **Explorador en 2 filas** y boton "Elegir consola" para discos que no se pudieron reconocer.
+- **Lista de juegos:** salto por pagina y por letra, orden (A-Z, Reciente, Original) y filtro (Todos, Favoritos, Sin caratula), busqueda con `/` o Y del mando, ultimas 5 busquedas. Insignia "Falta BIOS".
+- **Ajustes mas claros:** una sola fila de resolucion con la lista real, idioma una sola vez, barra de ayuda segun el dispositivo (teclado, mando o raton) y teclado en pantalla con simbolos y acentos. Un solo "Ajustar a la pantalla" reemplaza los dos margenes.
+- **Web apps:** 14 plantillas (Twitch, Spotify, YouTube Music, Kick, Apple TV+, Paramount+, Stremio), Jellyfin y Plex por direccion, avisos claros si la app se cierra o falta Widevine, y teclado de la web con simbolos.
+- **Compatibilidad:** opciones propias para los nucleos de Saturn, Mega Drive, 32X, Game Boy Advance y arcade (FBNeo), atajos de mando (Select + boton), perfil "ligero" para equipos lentos, deteccion de discos CHD.
+- **Caratulas (0.8.8):** emparejado mucho mejor (nombres con region, MAME y FBNeo); distingue "no existe" de "fallo la red"; no guarda paginas de error como caratula.
+- **Actualizaciones mas seguras:** un paquete con firma mala nunca se aplica, se limpian las descargas viejas, hace falta mas espacio libre antes de bajar, y se puede cancelar la descarga.
+- **Seguridad de la web y el celular:** el PIN no viaja por UDP, se rechazan pedidos de otros sitios, cambios solo por POST, bloqueo creciente tras errores y sesion de 2 horas.
+- **App AegisRemote 1.2.4 con firma nueva de AegisOS:** quien tenga la app vieja debe desinstalarla una vez, instalar la 1.2.4 y emparejar otra vez con el QR.
+- **Stremio Web** funciona solo con addons de enlace directo (o Real-Debrid); no hay torrents.
+- **Portapapeles de las web apps:** solo se abre para el sitio de la app que se lanza (antes, para todos). Los atajos del mando y las teclas Inicio/Fin/RePag/AvPag ya no se usan cuando hay un video o pantalla completa.
+- **BIOS:** la reparacion de nombres de BIOS no se repite cada segundo, no corre dos veces a la vez y la carpeta machines se copia como Machines sin renombrar la del dueno.
+- **Control remoto:** el boton OK del celular solo hace clic si la TV de verdad muestra el cursor (la TV avisa); un `launch` de una app que no existe o esta oculta ya no cierra el juego en curso; el texto largo sin xclip avisa en vez de perderse; la lista de apps se guarda 2 s; la clave del APK ya no va en la linea de comandos al firmar.
+- **Sin probar en equipo real:** solo pruebas automaticas y la VM (ver `docs/handover/release_090.md`).
+- Incluye 0.8.7 y 0.8.8.
 ## 0.8.7 (Big Update: colores y app)
 
 - **Colores mas calmos en la TV:** una sola paleta. Fondo #12141A (no negro puro), superficie #1A1E26, borde #2A303B, texto #F2F0EB, secundario #A8ADB8, un solo acento coral #E07A5F; exito #6BBF8A, aviso #E3B341, error #D96C6C, info #6CA6D9. Los 4 temas (Aegis Classic, Esmeralda, Ambar Pro, Mono Grafito) tienen un solo acento y texto que se lee a 4,5:1 o mas. Fondos de seleccion grises en vez de azul marino.

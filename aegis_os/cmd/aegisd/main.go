@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	Version = "0.8.7"
+	Version = "0.9.0"
 	Phase   = 7
 )
 
@@ -245,6 +245,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		Enabled      *bool    `json:"enabled"`
 		Device       string   `json:"device"`
 		CopyArcade   *bool    `json:"copy_arcade"`
+		Visible      *bool    `json:"visible"` // cursor_state (R4-c M-3)
 		CursorMode   string   `json:"cursor_mode"`
 		CursorSpeed  int      `json:"cursor_speed"`
 		Theme        string   `json:"theme"`
@@ -296,7 +297,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		if arcRepo == nil {
 			return nil
 		}
-		games := arcRepo.ScanGames()
+		games := arcRepo.AnnotateMissingBios(arcRepo.ScanGames())
 		rev := gamesRevision(games)
 		count := len(games)
 		if req.Cmd == "status" && req.SinceRev != nil && *req.SinceRev == rev {
@@ -588,6 +589,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 		}
 		if !req.DryRun {
 			go func(action string) {
+				defer recoverTo("power_action")
 				time.Sleep(180 * time.Millisecond)
 				switch action {
 				case "restart_ui":
@@ -734,6 +736,25 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 			resp.Error = err.Error()
 		}
 		return marshalLine(resp)
+	case "arcade_classify":
+		// R3 (e): the person picked the console of a file the import left unclassified.
+		if arcRepo == nil {
+			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: "arcade_disabled"})
+		}
+		rep, err := arcade.ClassifyInto(arcRepo, statePath, req.Path, req.System, req.Target)
+		if err != nil && rep.ImportedRoms == 0 && rep.Failed == 0 {
+			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: err.Error()})
+		}
+		state.RequestBackup()
+		return marshalLine(StatusResponse{OK: err == nil, Cmd: req.Cmd, Version: Version, Phase: Phase, Arcade: arcadeSnap(), ImportReport: &rep})
+	case "apps_add_media_server":
+		// R3 (a): Jellyfin or Plex shortcut. type = jellyfin|plex, url = what the person typed.
+		capp, err := apps.AddMediaServerApp(req.Type, req.URL, statePath)
+		if err != nil {
+			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: err.Error()})
+		}
+		state.RequestBackup()
+		return marshalLine(StatusResponse{OK: true, Cmd: req.Cmd, Version: Version, Phase: Phase, State: state.Load(statePath), Apps: apps.Catalog(statePath), Added: []string{capp.ID}})
 	case "explorer_import":
 		if arcRepo == nil {
 			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: "arcade_disabled"})
@@ -751,6 +772,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 			importTracker.state = ArcadeImportState{Importing: true}
 			importTracker.mu.Unlock()
 			go func(srcP, tgtDisk string, doScrape bool) {
+				defer recoverTo("arcade_import")
 				rep, err := arcade.SmartImport(arcRepo, statePath, srcP, tgtDisk, false)
 				if err == nil {
 					state.RequestBackup()
@@ -1021,6 +1043,12 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 	case "hw_bt_forget", "hw_wifi_saved", "hw_wifi_forget", "hw_net_info", "hw_net_test", "hw_audio_mute", "hw_audio_test",
 		"sys_about", "sys_storage", "sys_usb_eject", "sys_logs", "sys_reset_settings", "sys_time_get", "sys_time_set", "sys_time_sync":
 		return sysCommand(line, statePath, hwSvc, arcRepo, arcLauncher) // wave 7 C, sys_cmds.go
+	case "cursor_state":
+		// R4-c M-3: the TV says when it shows or hides its cursor, so the phone's OK never clicks on an invisible one.
+		if rSrv != nil && req.Visible != nil {
+			rSrv.SetTVCursor(*req.Visible)
+		}
+		return marshalLine(StatusResponse{OK: true, Cmd: req.Cmd, Version: Version, Phase: Phase})
 	case "power_key", "power_key_ack", "power_key_cancel":
 		return powerKeyCommand(line) // 0.8.1, powerkey.go
 	case "power_caps", "power_set", "power_pending", "power_cancel":
@@ -1032,7 +1060,7 @@ func handleLine(line string, statePath string, rSrv *remote.Server, uinputOK boo
 			return marshalLine(StatusResponse{OK: false, Cmd: req.Cmd, Error: err.Error()})
 		}
 		return marshalLine(StatusResponse{OK: true, Cmd: req.Cmd, Version: Version, Phase: Phase})
-	case "update_net_check", "update_net_download", "update_net_status", "update_source_set", "update_pkg_sig":
+	case "update_net_check", "update_net_download", "update_net_cancel", "update_net_status", "update_source_set", "update_pkg_sig":
 		return updateNetCommand(line) // wave 7 D, update_net_cmds.go
 	case "drivers_scan", "drivers_install", "drivers_status", "drivers_nvidia_info", "drivers_nvidia_install":
 		return driversCommand(line) // 0.8.3, driver_cmds.go
@@ -1053,7 +1081,9 @@ func serveConn(c net.Conn, statePath string, rSrv *remote.Server, uinputOK bool,
 			return
 		}
 		_ = c.SetWriteDeadline(time.Now().Add(60 * time.Second))
-		out := handleLine(sc.Text(), statePath, rSrv, uinputOK, arcRepo, arcLauncher, appLauncher, hwSvc, instSvc)
+		out := safeHandleLine(sc.Text(), func(l string) []byte {
+			return handleLine(l, statePath, rSrv, uinputOK, arcRepo, arcLauncher, appLauncher, hwSvc, instSvc)
+		})
 		if _, err := c.Write(out); err != nil {
 			return
 		}
@@ -1081,6 +1111,12 @@ func runServe(sockPath, statePath string) error {
 	arcade.EnsureExtraDisksMounted(savedExtra)
 	arcRepo := arcade.NewRepository("", "")
 	arcRepo.ExtraRoots = func() []string { return state.Load(statePath).ExtraArcadeDirs }
+	go func() { // P2-5: *.part older than 1 h are leftovers of a cut copy
+		defer recoverTo("clean_parts")
+		if n := arcRepo.CleanOrphanParts(time.Hour); n > 0 {
+			log.Printf("aegisd: removed %d orphan .part files", n)
+		}
+	}()
 	arcRepo.CoreOverrideFn = func(sys, file string) string { return state.CoreOverrideFor(state.Load(statePath), sys, file) }
 	_ = os.MkdirAll(arcRepo.RomsDir(), 0o755)
 	_ = os.MkdirAll(arcRepo.BiosDir(), 0o755)
@@ -1153,6 +1189,16 @@ func runServe(sockPath, statePath string) error {
 		PINRequired:    pinRequiredCache(statePath),
 		SetPINRequired: func(on bool) { state.SetRequirePIN(statePath, on); state.RequestBackup() },
 		PowerStatus:    w7PowerStatus, // wave 7: the "power" block of /api/status (Wake-on-LAN)
+		CursorMode:     func() string { return state.Load(statePath).CursorMode },
+		ListApps: func() []remote.AppInfo { // the phone's Apps tab (cmd "apps"): the TV's real, visible apps
+			var out []remote.AppInfo
+			for _, a := range apps.Catalog(statePath) {
+				if !a.Hidden {
+					out = append(out, remote.AppInfo{ID: a.ID, Name: a.Name, Kind: a.Kind, Color: a.ColorHex})
+				}
+			}
+			return out
+		},
 		RegisterHTTPRoutes: func(mux *http.ServeMux) {
 			wm.RegisterRoutes(mux)
 			appLauncher.RegisterRoutes(mux, func() { arcLauncher.Stop() }, func() bool {
@@ -1175,6 +1221,10 @@ func runServe(sockPath, statePath string) error {
 						rSrv.NotifyConsole("tv")
 					}
 				} else if ev.Value != "settings" {
+					// R4-c M-1/M-2: an id that does not exist or is hidden must not stop the running game.
+					if !launchTargetOK(ev.Value, statePath) {
+						return
+					}
 					arcLauncher.Stop()
 					st := state.Load(statePath)
 					_, _ = appLauncher.LaunchAppWithState(ev.Value, "", statePath, st.SwitchHDMI720p)
@@ -1205,6 +1255,7 @@ func runServe(sockPath, statePath string) error {
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
+		defer recoverTo("signal")
 		<-sigCh
 		cancelScrape()
 		ln.Close()
@@ -1232,6 +1283,7 @@ func runServe(sockPath, statePath string) error {
 		}
 		go func(conn net.Conn) {
 			defer connSem.release()
+			defer recoverTo("serveConn")
 			serveConn(conn, statePath, rSrv, uinputOK, arcRepo, arcLauncher, appLauncher, hwSvc, instSvc)
 		}(conn)
 	}

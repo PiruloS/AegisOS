@@ -3,7 +3,9 @@
 Convierte un PC viejo o de bajo consumo en una TV para ver series y jugar juegos retro.
 Se maneja con un mando, con el celular o con un teclado. Corre desde un pendrive o instalado en el disco.
 
-**Versión: 0.8.4** (la 0.8.0 fue la primera versión pública).
+> **Beta, acceso anticipado: AegisOS está en desarrollo. Puede fallar y cambiar de una versión a otra. Probado en máquina virtual y en pocos equipos reales.**
+
+**Versión: 0.9.0 (Beta).**
 Lo nuevo no se probó en un equipo real. Ver [CHANGELOG](aegis_os/CHANGELOG.md) y
 [equipos probados](aegis_os/docs/COMPATIBILIDAD.md).
 

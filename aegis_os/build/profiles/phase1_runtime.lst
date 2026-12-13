@@ -52,3 +52,4 @@ firmware-qca
 firmware-broadcom_bcm43xx
 firmware-ralinkwifi
 firmware-misc
+xclip

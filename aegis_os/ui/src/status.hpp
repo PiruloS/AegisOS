@@ -135,6 +135,7 @@ struct ArcadeGameItem {
     std::string backdrop_path;
     bool has_cover = false;
     bool favorite = false;
+    bool missing_bios = false;  // 0.9.0 R3: games[].missingBios is not empty (r3_contract.md d)
 };
 
 struct RecentItem {
@@ -285,6 +286,7 @@ struct DaemonStatus {
     std::string custom_theme_name;
     std::string theme_key = "aegis|";    // changes when the theme name or any custom color changes
     bool show_qr_home = true;
+    int paired_phones = 0;  // 0.9.0 (E6): phones paired with the TV (state.paired_phones; 0 when the daemon does not say)
     bool show_top_clock = true;
     bool show_app_tags = true;
     int ui_scale_pct = 100;
@@ -353,6 +355,10 @@ struct DaemonStatus {
     // Last web app that closed by itself (top-level app_launch_error, wave 6). seq -1 = absent (older daemon).
     long long app_err_seq = -1;
     std::string app_err_title, app_err_msg, app_err_title_en, app_err_msg_en;
+    std::string app_err_code, app_err_app_id;  // 0.9.0 R3: app_closed | widevine_missing | hdmi_720p_failed; the app to relaunch
+    bool app_err_can_retry = false;
+    std::set<std::string> bios_missing_systems;  // 0.9.0 R3: consoles where EVERY game has missingBios (computed from games[])
+    std::vector<std::string> import_unc_names, import_unc_paths;  // arcade.import.unclassified / unclassified_paths (same order)
     std::set<std::string> needs_gpu_systems;  // system keys the daemon marks needs_gpu (arcade.needs_gpu_systems[], list of strings)
     std::vector<AppItem> apps;
     std::string hw_cpu = "x86_64";
@@ -455,10 +461,9 @@ inline Color dim3_4(Color c) {
 inline bool settings_row_is_horizontal(int cat, int row) {
     switch (cat) {
         case 0: return row <= 2 || row == 6 || row == 8;
-        case 1: return row <= 2 || (row >= 5 && row <= 9);  // 9: TV margin (overscan), wave 7
+        case 1: return row <= 2 || row == 5 || row == 6 || row == 8 || row == 9;  // 7 (pad buttons) is Enter only; 9: TV margin, wave 7
         case 2: return row == 2;
         case 3: return row == 4;
-        case 4: return row == 7;
         case 5: return row <= 2;
         case 6: return row == 0 || row == 1 || row == 3;  // wave 7 "Hora e idioma": zone, 12/24 h, language
         default: return false;
@@ -469,7 +474,7 @@ inline bool settings_row_is_horizontal(int cat, int row) {
 // is set (1 to 10) it is THE margin; at 0 the accessibility margin ("Margen seguro", 5 % by default) stays in charge.
 // (A "bigger of the two" rule would make a TV margin below 5 % do nothing.)
 inline int effective_safe_pct(int access_safe_pct, int ui_overscan) {
-    return std::clamp(ui_overscan > 0 ? ui_overscan : access_safe_pct, 0, 10);
+    return std::clamp(ui_overscan > 0 ? ui_overscan : access_safe_pct, 0, 15);
 }
 
 // Interface size: 80..130 percent in steps of 5 (same rule as normalizeScalePct in Go). dir -1/+1 moves one
@@ -496,8 +501,8 @@ inline LayoutMetrics compute_layout(int width, int height, int scale_pct = 100, 
     if (m.scale > fit_scale * 1.0 && fit_scale < 0.9) m.scale = fit_scale;
     auto px = [&](double v) -> int { return std::max(1, int(v * m.scale + 0.5)); };
 
-    const int safe_x = std::clamp(safe_pct, 0, 10) * m.width / 100;
-    const int safe_y = std::clamp(safe_pct, 0, 10) * m.height / 100;
+    const int safe_x = std::clamp(safe_pct, 0, 15) * m.width / 100;
+    const int safe_y = std::clamp(safe_pct, 0, 15) * m.height / 100;
     m.margin = std::max(px(38), safe_x);
     m.top_y = std::max(px(20), safe_y);
     m.top_h = px(48);
@@ -929,7 +934,6 @@ inline std::string explain_app_error(const std::string& raw) {
     if (has("app_launcher_disabled")) return "el lanzador de apps esta apagado: reinicia la interfaz";
     if (has("mpv_not_installed")) return "falta el reproductor de video: instala mpv";
     if (has("empty_url")) return "la app no tiene direccion: editala y escribe la URL";
-    if (has("goplus_app_not_installed")) return "la app de Go+ no esta instalada: instalala desde Instalar Apps";
     if (has("url_requires_https")) return "la direccion debe empezar con https://";
     if (has("invalid_url")) return "la direccion de la app no es valida: editala";
     if (has("invalid_kind")) return "el tipo de app no es valido: editala";
@@ -1087,7 +1091,7 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
         st.lang = detail::extract_str(st_obj, "lang", "es") == "en" ? "en" : "es";
         st.bg_per_system = detail::extract_bool(st_obj, "bg_per_system", true);
         {
-            st.ui_overscan = std::clamp(int(detail::extract_int(st_obj, "ui_overscan", 0)), 0, 10);
+            st.ui_overscan = std::clamp(int(detail::extract_int(st_obj, "ui_overscan", 0)), 0, 15);
             std::string pw = detail::extract_slice(st_obj, "power", '{', '}');
             int im = int(detail::extract_int(pw, "idle_off_min", 0));
             st.power_idle_off_min = (im == 30 || im == 60 || im == 120 || im == 240) ? im : 0;
@@ -1125,6 +1129,7 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
             }
         }
         st.show_qr_home = detail::extract_bool(st_obj, "show_qr_home", true);
+    st.paired_phones = std::clamp(int(detail::extract_int(st_obj, "paired_phones", 0)), 0, 99);
         st.show_top_clock = detail::extract_bool(st_obj, "show_top_clock", true);
         st.show_app_tags = detail::extract_bool(st_obj, "show_app_tags", true);
         st.ui_scale_pct = int(detail::extract_int(st_obj, "ui_scale_pct", 100));
@@ -1158,6 +1163,10 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
         st.pin = detail::extract_str(rem_obj, "pin", st.pin);
         st.ip = detail::extract_str(rem_obj, "ip", st.ip);
         st.connected_count = int(detail::extract_int(rem_obj, "connected_count", st.connected_count));
+        {  // 0.9.0 R3 (contract c): remote.paired_phones is a list of {ip, since}; absent = none
+            const std::string pp = detail::extract_slice(rem_obj, "paired_phones", '[', ']');
+            if (!pp.empty()) st.paired_phones = std::clamp(int(detail::split_objects(pp).size()), 0, 99);
+        }
         st.qr_size = int(detail::extract_int(rem_obj, "qr_size", 0));
         st.qr_bits = detail::extract_str(rem_obj, "qr_bits", "");
         st.http_port = int(detail::extract_int(rem_obj, "http_port", 0));
@@ -1219,6 +1228,8 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
             st.import_bios = int(detail::extract_int(imp_obj, "copied_bios", 0));
             st.import_target = detail::extract_str(imp_obj, "target_root", "");
             st.import_err = detail::extract_str(imp_obj, "error", "");
+        st.import_unc_names = detail::split_strings(detail::extract_slice(imp_obj, "unclassified", '[', ']'));
+        st.import_unc_paths = detail::split_strings(detail::extract_slice(imp_obj, "unclassified_paths", '[', ']'));
         }
         // 0.8.7: the progress bar of an import (importui.hpp parses it; kept as text so a change redraws the TV)
         {
@@ -1232,6 +1243,16 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
             st.launch_title = detail::extract_str(le_obj, "title", "");
             st.launch_msg = detail::extract_str(le_obj, "msg", "");
             st.launch_todo = detail::extract_str(le_obj, "todo", "");
+        }
+        {  // 0.9.0 R3: arcade.bios_missing_systems: ["ps1",...] (plain ASCII keys)
+            const std::string arr = detail::extract_slice(arc_obj, "bios_missing_systems", '[', ']');
+            size_t i = 0;
+            while ((i = arr.find('"', i)) != std::string::npos) {
+                size_t j = arr.find('"', i + 1);
+                if (j == std::string::npos) break;
+                if (j > i + 1) st.bios_missing_systems.insert(arr.substr(i + 1, j - i - 1));
+                i = j + 1;
+            }
         }
         // arcade.needs_gpu_systems: ["n64","psp",...] (only present without a real GPU). Keys are plain ASCII, no escapes.
         {
@@ -1257,9 +1278,15 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
             g.cover_path = detail::extract_str(g_obj, "coverPath", "");
             g.backdrop_path = detail::extract_str(g_obj, "backdropPath", "");
             g.has_cover = detail::extract_bool(g_obj, "hasCover", false);
+            g.missing_bios = detail::extract_slice(g_obj, "missingBios", '[', ']').find('"') != std::string::npos;
             std::string fkey = g.system_key + ":" + g.file_name;
             g.favorite = std::find(st.favorites.begin(), st.favorites.end(), fkey) != st.favorites.end();
             if (!g.file_name.empty()) st.games.push_back(g);
+        }
+        {  // a console shows "Falta BIOS" only when none of its games can start
+            std::map<std::string, std::pair<int, int>> per;  // system -> {games, games missing a BIOS}
+            for (const auto& g : st.games) { auto& c = per[g.system_key]; ++c.first; if (g.missing_bios) ++c.second; }
+            for (const auto& kv : per) if (kv.second.first > 0 && kv.second.first == kv.second.second) st.bios_missing_systems.insert(kv.first);
         }
     }
 
@@ -1271,6 +1298,9 @@ inline DaemonStatus parse_daemon_status(const std::string& json) {
             st.app_err_msg = detail::extract_str(ae, "msg", "");
             st.app_err_title_en = detail::extract_str(ae, "title_en", "");
             st.app_err_msg_en = detail::extract_str(ae, "msg_en", "");
+            st.app_err_code = detail::extract_str(ae, "code", "");
+            st.app_err_app_id = detail::extract_str(ae, "app_id", "");
+            st.app_err_can_retry = detail::extract_bool(ae, "can_retry", false);
         }
     }
 

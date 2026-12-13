@@ -32,7 +32,7 @@ boot/
 !/aegis_os/assets/AegisRemote.apk
 
 # Otra app / extras
-/aegis_os/extras/nuvio-tcl/
+/aegis_os/extras/
 
 # ROMs y BIOS
 arcade_samples*

@@ -53,7 +53,7 @@ BIOS_NAME = re.compile(
 )
 
 # ---- Binarios de terceros sin licencia / salidas de build -------------------------
-THIRD_PARTY_DIRS = {"ventoy", "nuvio-tcl", "goplustv"}
+THIRD_PARTY_DIRS = {"ventoy", "aegis-streaming", "aegis_streaming", "aegis-tv", "aegis_tv", "goplustv"}
 BINARY_EXT = {".exe", ".dll", ".so", ".dylib", ".tcz", ".gz", ".qcow2", ".vmdk", ".vdi",
               ".msi", ".dmg", ".tar", ".tgz", ".xz", ".dex", ".aab", ".o", ".a"}
 

@@ -113,6 +113,15 @@ class LegalCheck(unittest.TestCase):
         self.blocked("tools/ventoy/Ventoy2Disk.exe", b"MZ\0")
         self.blocked("aegis_os/a.exe", b"MZ\0")
 
+    def test_aegis_streaming_carpeta_de_terceros(self):
+        # La carpeta renombrada (antes nuvio-tcl) trae codigo sin licencia clara: debe seguir bloqueada.
+        nombres = ("aegis-streaming", "aegis_streaming", "aegis-tv", "aegis_tv")
+        for n in nombres:
+            self.blocked("aegis_os/extras/%s/app.py" % n, "print(1)\n")
+        # Y por la lista de terceros, aunque la carpeta se mueva fuera de extras/.
+        for n in nombres:
+            self.assertIn("terceros", self.blocked("aegis_os/otro/%s/app.py" % n, "print(1)\n"))
+
     def test_borrar_no_bloquea(self):
         r = Repo()
         r.add("README.md")

@@ -47,6 +47,28 @@ var lightCoreOptions = map[string]struct {
 		{"flycast_mipmapping", "disabled"},
 		{"flycast_anisotropic_filtering", "off"},
 	}},
+	// R2 P1-05. Keys and defaults below marked "checked" were read in the core's own libretro_core_options.h on
+	// GitHub (12-2026); "sin verificar" ones were not found there and come from memory. None was run on a real
+	// RetroArch yet. An unknown key is ignored by RetroArch, so the worst case is no effect.
+	"mednafen_saturn_libretro.so": {"Beetle Saturn", [][2]string{
+		{"beetle_saturn_horizontal_blend", "disabled"}, // checked
+		{"beetle_saturn_deinterlacer", "weave"},        // checked (cheapest mode, also the default)
+	}},
+	"genesis_plus_gx_libretro.so": {"Genesis Plus GX", [][2]string{
+		{"genesis_plus_gx_blargg_ntsc_filter", "disabled"}, // checked
+		{"genesis_plus_gx_lcd_filter", "disabled"},         // checked
+		{"genesis_plus_gx_no_sprite_limit", "disabled"},    // checked
+	}},
+	"picodrive_libretro.so": {"PicoDrive", [][2]string{
+		{"picodrive_sprlim", "disabled"}, // sin verificar
+	}},
+	"mgba_libretro.so": {"mGBA", [][2]string{
+		{"mgba_interframe_blending", "OFF"}, // checked
+		{"mgba_color_correction", "OFF"},    // checked
+	}},
+	"fbneo_libretro.so": {"FinalBurn Neo", [][2]string{
+		{"fbneo-allow-patched-romsets", "disabled"}, // sin verificar
+	}},
 	"snes9x_libretro.so": {"Snes9x", [][2]string{
 		{"snes9x_audio_interpolation", "none"},
 		{"snes9x_blargg", "disabled"},

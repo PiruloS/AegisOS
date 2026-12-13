@@ -148,6 +148,12 @@ func failedEarly(elapsed time.Duration, stopped, exitErr bool, log string) bool 
 	return exitErr || containsAny(log, "failed to load content", "failed to load libretro core", "failed to open libretro core")
 }
 
+// droppedMidGame is true when a game that had been running for a while ended with an error and nobody asked
+// it to stop (a crash or a kill from outside). A normal quit from the RetroArch menu exits with code 0.
+func droppedMidGame(elapsed time.Duration, stopped, exitErr bool) bool {
+	return !stopped && exitErr && elapsed >= earlyExitWindow
+}
+
 // publishEarlyExit records the launch error of a game that ended early. Called by watchRetroProcess.
 func (l *Launcher) publishEarlyExit(sysKey string, softGPU bool, logPath string) {
 	log := readLogTail(logPath, 24<<10)

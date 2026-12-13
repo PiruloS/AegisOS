@@ -258,7 +258,8 @@ if grep -qw aegis_live /proc/cmdline; then
             b=$(basename "$d")
             if [ -d "$d" ]; then
               mkdir -p "$TC_ROOT/arcade/$sub/$b"
-              ln -sfn "$d"/* "$TC_ROOT/arcade/$sub/$b/" 2>/dev/null || true
+              # 0.9.0 (P2-11): find agrupa los argumentos; un glob con >20 mil archivos pasa el limite de la shell.
+              find "$d" -mindepth 1 -maxdepth 1 -exec ln -sfn {} "$TC_ROOT/arcade/$sub/$b/" + 2>/dev/null || true
             else
               ln -sfn "$d" "$TC_ROOT/arcade/$sub/$b" 2>/dev/null || true
             fi
@@ -315,7 +316,24 @@ if [ -d "$TC_ROOT" ]; then
       ln -s "$TC_ROOT/arcade/$sd" "/home/tc/.config/retroarch/$sd"
     fi
   done
-  chown -R tc:staff "$TC_ROOT/arcade" "$TC_ROOT/browser_profile" "$TC_ROOT/app_icons" "$TC_ROOT/local_apps" /home/tc/.config/retroarch /home/tc/.aegis 2>/dev/null || true
+  # 0.9.0 (P1-11): con 9.100 ROMs un chown -R tarda segundos en cada arranque. Las carpetas chicas siguen con -R;
+  # arcade y browser_profile solo se recorren enteras si su carpeta no es de tc (disco recien preparado o copiado).
+  chown -R tc:staff "$TC_ROOT/app_icons" "$TC_ROOT/local_apps" /home/tc/.config/retroarch /home/tc/.aegis 2>/dev/null || true
+  for big in "$TC_ROOT/arcade/roms" "$TC_ROOT/browser_profile"; do
+    if [ "$(ls -ld "$big" 2>/dev/null | awk '{print $3}')" = "tc" ]; then
+      chown tc:staff "$big" 2>/dev/null || true
+    else
+      chown -R tc:staff "$big" 2>/dev/null || true
+    fi
+  done
+  chown tc:staff "$TC_ROOT/arcade" 2>/dev/null || true
+  for sub in bios covers meta backdrops saves states; do
+    if [ "$(ls -ld "$TC_ROOT/arcade/$sub" 2>/dev/null | awk '{print $3}')" = "tc" ]; then
+      chown tc:staff "$TC_ROOT/arcade/$sub" 2>/dev/null || true
+    else
+      chown -R tc:staff "$TC_ROOT/arcade/$sub" 2>/dev/null || true
+    fi
+  done
 fi
 
 if grep -qw aegispause /proc/cmdline; then
@@ -428,14 +446,16 @@ if [ -x /usr/local/bin/aegisd ] && [ -x /usr/local/bin/aegis-ui ]; then
     su - tc -c "export AEGIS_DATA_DIR='$TC_ROOT'; /usr/local/bin/aegisd safe" >/tmp/aegis_safe.log 2>&1 || true
   fi
 
-  su - tc -c "export AEGIS_DATA_DIR='$TC_ROOT'; export XDG_RUNTIME_DIR=/run/user/$TC_UID; export $SDL_DRV; /usr/local/bin/aegis-supervise aegisd /usr/local/bin/aegisd serve >/tmp/aegisd.log 2>&1 &"
+  # 0.9.0 (P2-3): >> y no >: asi aegis-xwatch puede recortar el registro sin dejar huecos en el archivo.
+  su - tc -c "export AEGIS_DATA_DIR='$TC_ROOT'; export XDG_RUNTIME_DIR=/run/user/$TC_UID; export $SDL_DRV; /usr/local/bin/aegis-supervise aegisd /usr/local/bin/aegisd serve >>/tmp/aegisd.log 2>&1 &"
   i=0
-  while [ $i -lt 40 ]; do
+  while [ $i -lt 120 ]; do
     [ -S /tmp/aegisd.sock ] && break
     sleep 0.05
     i=$((i + 1))
   done
-  mark "aegisd lanzado"
+  # 0.9.0 (P2-2): hasta 6 s (antes 2 s) y, si no aparece, queda la marca en el registro de tiempos.
+  if [ -S /tmp/aegisd.sock ]; then mark "aegisd lanzado"; else mark "aegisd lanzado SIN socket tras 6 s"; fi
 
   try_start_xorg() {
     if pgrep -f "Xorg" >/dev/null 2>&1; then
@@ -448,7 +468,8 @@ if [ -x /usr/local/bin/aegisd ] && [ -x /usr/local/bin/aegis-ui ]; then
       return 0
     fi
     rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
-    Xorg :0 "$@" -nolisten tcp -noreset vt1 >/tmp/xorg.log 2>&1 &
+    echo "$*" > /tmp/aegis_xorg.args
+    Xorg :0 "$@" -nolisten tcp -noreset vt1 >>/tmp/xorg.log 2>&1 &
     XPID=$!
     j=0
     while [ $j -lt 70 ]; do
@@ -514,17 +535,21 @@ if [ -x /usr/local/bin/aegisd ] && [ -x /usr/local/bin/aegis-ui ]; then
       SDL_DRV="SDL_RENDER_DRIVER=software"
     fi
     echo "sdl=${SDL_DRV:-opengl}" >> /tmp/aegis_power.log
-    { echo "sdl=${SDL_DRV:-opengl}"; grep -iE 'glamor|AIGLX|LoadModule: "(modesetting|intel|amdgpu|radeon|nouveau|fbdev|vesa)"|modeset\(0\)|EE' "$XLOG" 2>/dev/null | head -n 24; } >> /tmp/aegis_gpu.log 2>/dev/null || true
+    { echo "sdl=${SDL_DRV:-opengl}"; grep -iE 'glamor|AIGLX|LoadModule: "(modesetting|intel|amdgpu|radeon|nouveau|fbdev|vesa)"|modeset\\(0\\)|EE' "$XLOG" 2>/dev/null | head -n 24; } >> /tmp/aegis_gpu.log 2>/dev/null || true
     DISPLAY=:0 xhost +SI:localuser:tc >/dev/null 2>&1 || DISPLAY=:0 xhost +local: >/dev/null 2>&1 || true
     # 0.8.5: solo en una maquina virtual. En un notebook real un modo fijo de 1280x720 deja la imagen en una esquina del panel.
     if [ ! -e /dev/dri/card0 ] && grep -qw hypervisor /proc/cpuinfo 2>/dev/null; then
       PRE_XR="/usr/local/bin/xrandr -s 1280x720 >/tmp/xrandr.log 2>&1 || true;"
     fi
-    su - tc -c "export DISPLAY=:0; export XDG_RUNTIME_DIR=/run/user/$TC_UID; export $SDL_DRV; $PRE_XR /usr/local/bin/aegis-supervise aegis-ui /usr/local/bin/aegis-ui >/tmp/aegis_ui.log 2>&1" &
+    su - tc -c "export DISPLAY=:0; export XDG_RUNTIME_DIR=/run/user/$TC_UID; export $SDL_DRV; $PRE_XR /usr/local/bin/aegis-supervise aegis-ui /usr/local/bin/aegis-ui >>/tmp/aegis_ui.log 2>&1" &
     mark "aegis-ui lanzado"
   else
     tty_msg "ERROR CRITICO: Xorg fallo con DRM, modesetting, fbdev y vesa."
     tail -n 20 /tmp/xorg.log > /dev/tty1 2>/dev/null || true
+  fi
+  # 0.9.0 (P1-6, P2-3, M-1): vigila Xorg, recorta registros de /tmp y guarda copia en el disco de datos.
+  if [ -x /usr/local/bin/aegis-xwatch ]; then
+    /usr/local/bin/aegis-xwatch "$TC_ROOT" "$X_OK" >/dev/null 2>&1 &
   fi
 fi
 
@@ -572,6 +597,7 @@ BRAVE_POLICY_JSON = """{
   "BraveWalletDisabled": true,
   "BraveVPNDisabled": true,
   "BraveAIChatEnabled": false,
+  "ClipboardAllowedForUrls": [],
   "MetricsReportingEnabled": false,
   "DefaultBrowserSettingEnabled": false,
   "PasswordManagerEnabled": false,
@@ -580,6 +606,103 @@ BRAVE_POLICY_JSON = """{
   "TranslateEnabled": false,
   "PromotionalTabsEnabled": false
 }
+"""
+
+# 0.9.0 (P1-6, P2-3, M-1): vigila Xorg, recorta registros de /tmp y los copia al disco de datos.
+# $1 = carpeta de datos, $2 = 1 si Xorg arranco. Si Xorg cae lo relanza con los mismos argumentos;
+# a la 3a caida seguida reinicia el equipo UNA vez (marca en el disco de datos; se borra tras 10 min estable).
+# shortcut: tope de 1 MB por registro y copia al disco cada 10 min; si hay mucho trafico de log, bajar el intervalo.
+XWATCH_SH = r"""#!/bin/sh
+TC_ROOT="${1:-/mnt/sda1/aegis_data}"
+X_OK="${2:-0}"
+PERSIST=0
+if ! grep -qw aegis_live /proc/cmdline 2>/dev/null && [ -d "$TC_ROOT" ] && [ -w "$TC_ROOT" ]; then PERSIST=1; fi
+LOGD="$TC_ROOT/logs"
+MARK="$TC_ROOT/.aegis_xorg_reboot"
+[ "$PERSIST" -eq 1 ] || MARK=/tmp/.aegis_xorg_reboot
+CRASHD=/home/tc/.aegis
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') xwatch: $*" >> /tmp/aegis_boot_times.log 2>/dev/null; }
+trim_size() {
+  [ -f "$1" ] || return 0
+  sz=$(wc -c < "$1" 2>/dev/null || echo 0)
+  if [ "$sz" -gt 1048576 ] 2>/dev/null; then
+    tail -c 524288 "$1" > "$1.tmp" 2>/dev/null && cat "$1.tmp" > "$1"
+    rm -f "$1.tmp"
+  fi
+}
+trim_lines() {
+  [ -f "$1" ] || return 0
+  if [ "$(wc -l < "$1")" -gt "$2" ]; then
+    tail -n "$2" "$1" > "$1.tmp" 2>/dev/null && cat "$1.tmp" > "$1"
+    rm -f "$1.tmp"
+  fi
+}
+rotate_tmp() {
+  for f in /tmp/aegisd.log /tmp/aegis_ui.log /tmp/xorg.log /tmp/wpa.log /tmp/aegis_gpu.log /tmp/aegis_power.log /tmp/aegis_boot_times.log; do trim_size "$f"; done
+  trim_lines /tmp/aegis_ui_perf.log 200
+}
+persist_logs() {
+  [ "$PERSIST" -eq 1 ] || return 0
+  mkdir -p "$LOGD" 2>/dev/null || return 0
+  for f in "$CRASHD"/crash_*.log "$CRASHD"/crash.log /tmp/aegisd.log; do
+    [ -f "$f" ] || continue
+    tail -n 1000 "$f" > "$LOGD/$(basename "$f").tmp" 2>/dev/null && mv "$LOGD/$(basename "$f").tmp" "$LOGD/$(basename "$f")"
+  done
+  chown tc:staff "$LOGD" 2>/dev/null || true
+}
+# Rotacion entre arranques: la copia del arranque anterior pasa a .prev (una sola vez por arranque).
+if [ "$PERSIST" -eq 1 ] && [ -d "$LOGD" ]; then
+  for f in "$LOGD"/*.log; do [ -f "$f" ] && mv -f "$f" "$f.prev"; done
+fi
+start_xorg() {
+  rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
+  args=$(cat /tmp/aegis_xorg.args 2>/dev/null)
+  # shellcheck disable=SC2086
+  Xorg :0 $args -nolisten tcp -noreset vt1 >>/tmp/xorg.log 2>&1 &
+  w=0
+  while [ "$w" -lt 100 ]; do
+    [ -S /tmp/.X11-unix/X0 ] && break
+    sleep 0.1
+    w=$((w + 1))
+  done
+  sleep 1
+  DISPLAY=:0 xhost +SI:localuser:tc >/dev/null 2>&1 || DISPLAY=:0 xhost +local: >/dev/null 2>&1 || true
+}
+drops=0
+stable=0
+tick=0
+while true; do
+  sleep 5
+  tick=$((tick + 1))
+  if [ "$X_OK" = "1" ]; then
+    if [ -S /tmp/.X11-unix/X0 ] && pidof Xorg >/dev/null 2>&1; then
+      stable=$((stable + 1))
+      # 10 min seguidos con Xorg vivo: se perdona el historial y se borra la marca de reinicio.
+      if [ "$stable" -ge 120 ]; then drops=0; rm -f "$MARK"; fi
+    else
+      stable=0
+      drops=$((drops + 1))
+      log "Xorg cayo (caida $drops)"
+      if [ "$drops" -ge 3 ]; then
+        if [ ! -e "$MARK" ]; then
+          log "3 caidas de Xorg: reinicio unico"
+          : > "$MARK" 2>/dev/null
+          persist_logs
+          sync
+          reboot
+          exit 0
+        fi
+        # Ya se reinicio una vez: no hay mas reinicios; se sigue intentando cada 30 s.
+        sleep 25
+      fi
+      start_xorg
+    fi
+  fi
+  if [ $((tick % 120)) -eq 1 ] || [ $((tick % 120)) -eq 0 ]; then
+    rotate_tmp
+    persist_logs
+  fi
+done
 """
 
 SHUTDOWN_SH = """#!/bin/sh
@@ -592,6 +715,20 @@ sync
 
 FILETOOL_LST = "home/tc/.aegis\n"
 
+# 0.9.0 (P2-13): filetool -b ya no copia la carpeta del navegador ni caches de .aegis en cada apagado.
+# shortcut: nombres de carpeta supuestos (browser, cache, tmp); revisar con du -sh /home/tc/.aegis en el equipo.
+# R3 (M-5): aegisd guarda el perfil de Brave en StateDir/browser = /home/tc/.aegis/browser (apps.NewLauncher(filepath.Dir(statePath))).
+# Esa carpeta lleva los inicios de sesion: NO se excluye entera; solo sus caches, que se regeneran.
+XFILETOOL_LST = (
+    "home/tc/.aegis/browser/*/Cache\n"
+    "home/tc/.aegis/browser/*/Code Cache\n"
+    "home/tc/.aegis/browser/*/GPUCache\n"
+    "home/tc/.aegis/browser/*/Service Worker/CacheStorage\n"
+    "home/tc/.aegis/browser/ShaderCache\n"
+    "home/tc/.aegis/browser/GrShaderCache\n"
+    "home/tc/.aegis/cache\nhome/tc/.aegis/tmp\nhome/tc/.aegis/*.tmp\n"
+)
+
 # Vigilante: vuelve a lanzar aegisd / aegis-ui cuando se caen y deja la causa en crash.log.
 # Si la interfaz se cae 3 veces seguidas en menos de 60 s, aplica el "modo seguro" (aspecto por defecto)
 # una vez. Cuanto mas rapido se cae, mas espera entre intentos (1, 2, 4... hasta 30 s) para no gastar CPU.
@@ -600,13 +737,52 @@ NAME="$1"
 shift
 child=""
 # Al apagar o recibir TERM/INT se mata al hijo: asi no queda huerfano con el socket o el puerto ocupado.
-trap 'if [ -n "$child" ]; then kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; fi; exit 0' TERM INT
+trap '[ -n "$wd" ] && kill "$wd" 2>/dev/null; if [ -n "$child" ]; then kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; fi; exit 0' TERM INT
 # aegisd espera al menos 2 s entre reintentos (el puerto y el socket tardan en liberarse).
 mindelay=1
 [ "$NAME" = "aegisd" ] && mindelay=2
 DIR="${HOME:-/home/tc}/.aegis"
 mkdir -p "$DIR"
-LOG="$DIR/crash.log"
+# 0.9.0 (P2-4): un archivo por proceso; dos vigilantes ya no se pisan al recortar el registro.
+LOG="$DIR/crash_$NAME.log"
+OKF=/tmp/aegis_ui_ok
+now_s() { date +%s; }
+# 0.9.0 (P1-5): true si algun proceso cuelga de aegisd (juego o app en curso): la TV no repinta mientras tanto.
+game_running() {
+  ad=$(pidof aegisd 2>/dev/null | cut -d' ' -f1)
+  [ -n "$ad" ] || return 1
+  # R3 (M-4): los ayudantes de aegisd (wifi, bluetooth, audio, red, sleep, ...) no son un juego. Lo que no se conoce cuenta
+  # como juego o app (una app nativa con otro nombre no debe causar un kill -9 falso de la TV).
+  awk -v p="$ad" '{ c = $0; sub(/^[0-9]+ \(/, "", c); sub(/\).*$/, "", c); r = $0; sub(/^.*\) /, "", r); split(r, a, " ");
+    if (a[2] == p && c !~ /^(sleep|wpa_supplicant|wpa_cli|bluetoothctl|bluetoothd|amixer|aplay|pactl|xrandr|xset|xhost|ethtool|udhcpc|iw|iwconfig|ifconfig|ip|ping|mount|umount|sync|cp|mv|tar|df|du|lsblk|blkid|sh|ash|busybox|dmesg|modprobe|setxkbmap|date|hwclock|ntpd|sntp|rfkill|ps|cat|grep|awk|sed|find)$/) f = 1 } END { exit !f }' /proc/[0-9]*/stat 2>/dev/null
+}
+# 0.9.0 (P1-5): si /tmp/aegis_ui_ok no se renueva en 30 s y no hay juego, la TV esta congelada: kill -9 y el bucle la relanza.
+# Si el archivo aun no es de esta ejecucion (la TV no llego a 10 cuadros) se esperan 90 s desde el arranque.
+watch_ui() {
+  pid="$1"
+  t0=$(now_s)
+  busy_until=0
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 5
+    now=$(now_s)
+    if game_running; then
+      busy_until=$((now + 25))
+      continue
+    fi
+    [ "$now" -lt "$busy_until" ] && continue
+    m=$(date -r "$OKF" +%s 2>/dev/null || stat -c %Y "$OKF" 2>/dev/null || echo 0)
+    if [ "$m" -ge "$t0" ] 2>/dev/null; then
+      limit=30; ref=$m
+    else
+      limit=90; ref=$t0
+    fi
+    if [ $((now - ref)) -gt "$limit" ]; then
+      echo "$(date '+%Y-%m-%d %H:%M:%S') $NAME: sin senal de vida en $((now - ref)) s, kill -9" >> "$LOG"
+      kill -9 "$pid" 2>/dev/null
+      return 0
+    fi
+  done
+}
 fast=0
 delay=$mindelay
 safe_done=0
@@ -614,13 +790,32 @@ while true; do
   start=$(date +%s)
   "$@" &
   child=$!
+  wd=""
+  if [ "$NAME" = "aegis-ui" ]; then
+    watch_ui "$child" &
+    wd=$!
+  fi
   wait "$child"
   rc=$?
   child=""
+  [ -n "$wd" ] && kill "$wd" 2>/dev/null
   up=$(( $(date +%s) - start ))
   echo "$(date '+%Y-%m-%d %H:%M:%S') $NAME exit=$rc up=${up}s" >> "$LOG"
   if [ "$(wc -l < "$LOG")" -gt 200 ]; then
     tail -n 100 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+  fi
+  # 0.9.0 (P1-6): si la TV se cayo porque Xorg no esta, no es culpa de la TV: no cuenta para el modo seguro.
+  # aegis-xwatch vuelve a lanzar Xorg; se espera el socket y 2 s mas (xhost) y se relanza la TV.
+  # R3 (M-3): un Xorg caido por fallo puede dejar el archivo del socket; tambien se mira el proceso.
+  if [ "$NAME" = "aegis-ui" ] && { [ ! -S /tmp/.X11-unix/X0 ] || ! pidof Xorg >/dev/null 2>&1; }; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') aegis-ui: Xorg no esta, la caida no cuenta" >> "$LOG"
+    w=0
+    while { [ ! -S /tmp/.X11-unix/X0 ] || ! pidof Xorg >/dev/null 2>&1; } && [ "$w" -lt 60 ]; do
+      sleep 1
+      w=$((w + 1))
+    done
+    sleep 2
+    continue
   fi
   if [ "$up" -lt 60 ]; then
     fast=$((fast + 1))
@@ -737,6 +932,8 @@ def build_overlay_initrd(base_initrd_gz, out_initrd_gz, early_modules_dir=None):
         ("etc/modprobe.d/aegis-blacklist.conf", "file", AEGIS_BLACKLIST_CONF, 0o644),
         ("etc/brave/policies/managed/aegis_extensions.json", "file", BRAVE_POLICY_JSON, 0o644),
         ("opt/.filetool.lst", "file", FILETOOL_LST, 0o644),
+        ("opt/.xfiletool.lst", "file", XFILETOOL_LST, 0o644),
+        ("usr/local/bin/aegis-xwatch", "file", XWATCH_SH, 0o755),
         ("opt/bootlocal.sh", "file", BOOTLOCAL_SH, 0o755),
         ("opt/shutdown.sh", "file", SHUTDOWN_SH, 0o755),
         ("usr/local/bin/aegis-supervise", "file", SUPERVISE_SH, 0o755),

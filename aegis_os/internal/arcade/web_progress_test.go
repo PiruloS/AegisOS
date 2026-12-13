@@ -1,4 +1,4 @@
-﻿package arcade
+package arcade
 
 import (
 	"encoding/json"

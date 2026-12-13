@@ -70,7 +70,7 @@ type Config struct {
 	Current     string // installed version
 	PubKey      ed25519.PublicKey
 	MaxBytes    int64 // biggest accepted package (default 1 GiB)
-	// Slack is the free space left over after the download (default 64 MiB).
+	// Slack is the free space that must be left over after the download and unpacking (default 512 MiB): the data\n	// partition also holds the ROMs, covers and settings, and they must still be written afterwards.
 	Slack         int64
 	FreeBytes     func(dir string) (uint64, error)
 	Client        *http.Client // tests; default has no total timeout, only header and idle timeouts
@@ -95,7 +95,7 @@ func (c *Config) defaults() {
 		c.MaxBytes = 1 << 30
 	}
 	if c.Slack <= 0 {
-		c.Slack = 64 << 20
+		c.Slack = 512 << 20
 	}
 	if c.Retries <= 0 {
 		c.Retries = 4
@@ -344,6 +344,18 @@ func Download(ctx context.Context, cfg Config, rel *Release) (string, error) {
 	for attempt := 0; ; attempt++ {
 		if err := fetch(ctx, &cfg, rel, part); err != nil {
 			return "", err
+		}
+		// U-M3: a .zip or .tar.gz opens bigger than it weighs. Measure the real size now and check the space again.
+		if real, merr := unpackedSize(part); merr == nil {
+			if real > cfg.MaxBytes {
+				_ = os.Remove(part)
+				return "", fail(CodeTooBig, "el paquete abierto mide %d MB y el limite es %d MB", real>>20, cfg.MaxBytes>>20)
+			}
+			free, ferr := cfg.FreeBytes(work)
+			if ferr != nil || free < uint64(real)+uint64(cfg.Slack) {
+				_ = os.Remove(part) // give the space back; the next try downloads again
+				return "", fail(CodeNoSpace, "abrir el paquete necesita %d MB libres y quedar con %d MB de margen (hay %d MB)", real>>20, cfg.Slack>>20, free>>20)
+			}
 		}
 		_ = os.RemoveAll(tmp)
 		if err := os.MkdirAll(tmp, 0o755); err != nil {
@@ -665,4 +677,75 @@ func unpack(cfg *Config, archive, dst string) error {
 			return fail(CodeBadPackage, "el paquete trae algo que no es un archivo: %s", h.Name)
 		}
 	}
+}
+
+// unpackedSize is how many bytes the package will take once opened (sum of the file sizes inside).
+func unpackedSize(archive string) (int64, error) {
+	f, err := os.Open(archive)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	br := bufio.NewReader(f)
+	magic, _ := br.Peek(4)
+	if len(magic) >= 2 && string(magic[:2]) == "PK" {
+		fi, err := f.Stat()
+		if err != nil {
+			return 0, err
+		}
+		zr, err := zip.NewReader(f, fi.Size())
+		if err != nil {
+			return 0, err
+		}
+		var n int64
+		for _, zf := range zr.File {
+			n += int64(zf.UncompressedSize64)
+		}
+		return n, nil
+	}
+	var src io.Reader = br
+	if len(magic) >= 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		gz, err := gzip.NewReader(br)
+		if err != nil {
+			return 0, err
+		}
+		defer gz.Close()
+		src = gz
+	}
+	tr := tar.NewReader(io.LimitReader(src, 4<<30)) // shortcut: a gzip bomb stops reading at 4 GiB; unpack enforces MaxBytes
+	var n int64
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return n, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		if h.Typeflag == tar.TypeReg {
+			n += h.Size
+		}
+	}
+}
+
+// CleanWork deletes the work area Dir/.net (partial downloads, half-unpacked folders). Call it when no download runs.
+func CleanWork(dir string) {
+	_ = os.RemoveAll(filepath.Join(dir, ".net"))
+}
+
+// RemoveDownloaded deletes the unpacked packages net-* in dir, except keep (the version on trial, may be empty).
+// It returns how many it removed. Only folders made by Download (FinalDir) are touched.
+func RemoveDownloaded(dir, keep string) int {
+	ents, _ := os.ReadDir(dir)
+	n := 0
+	for _, e := range ents {
+		p := filepath.Join(dir, e.Name())
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "net-") || (keep != "" && filepath.Clean(p) == filepath.Clean(keep)) {
+			continue
+		}
+		if os.RemoveAll(p) == nil {
+			n++
+		}
+	}
+	return n
 }

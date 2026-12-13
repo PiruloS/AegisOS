@@ -67,9 +67,9 @@ func TestWiFiScanConnectAndParsers(t *testing.T) {
 		bins:  map[string]string{"wpa_cli": "/usr/local/sbin/wpa_cli", "udhcpc": "/sbin/udhcpc"},
 		globs: map[string][]string{"/sys/class/net/*/wireless": {"/sys/class/net/wlan0/wireless"}},
 		out: map[string]string{
-			"wpa_cli -i wlan0 ping": "PONG\n",
+			"wpa_cli -i wlan0 ping":   "PONG\n",
 			"wpa_cli -i wlan0 status": "wpa_state=COMPLETED\nssid=Casa5G\nip_address=192.168.1.44\n",
-			"wpa_cli -i wlan0 scan": "OK\n",
+			"wpa_cli -i wlan0 scan":   "OK\n",
 			"wpa_cli -i wlan0 scan_results": "bssid / frequency / signal level / flags / ssid\n" +
 				"aa:bb:cc:dd:ee:01\t5180\t-48\t[WPA2-PSK-CCMP][ESS]\tCasa5G\n" +
 				"aa:bb:cc:dd:ee:02\t2412\t-70\t[WPA2-PSK-CCMP][ESS]\tCasa5G\n" +
@@ -110,8 +110,8 @@ func TestBluetoothAndPipeWireAudioHDMIAndHTTP(t *testing.T) {
 			"vainfo":       "/usr/local/bin/vainfo",
 		},
 		globs: map[string][]string{
-			"/sys/class/bluetooth/hci*":         {"/sys/class/bluetooth/hci0"},
-			"/dev/dri/card*":                    {"/dev/dri/card0"},
+			"/sys/class/bluetooth/hci*":          {"/sys/class/bluetooth/hci0"},
+			"/dev/dri/card*":                     {"/dev/dri/card0"},
 			"/sys/class/drm/card*/device/uevent": {"/sys/class/drm/card0/device/uevent"},
 		},
 		files: map[string]string{
@@ -119,13 +119,13 @@ func TestBluetoothAndPipeWireAudioHDMIAndHTTP(t *testing.T) {
 			"/sys/class/drm/card0/device/uevent": "DRIVER=i915\nPCI_CLASS=30000\n",
 		},
 		out: map[string]string{
-			"vainfo --display drm":                 "vainfo: Driver version: Intel iHD driver for Intel(R) Gen Graphics - 21.2.3\n      VAProfileH264Main : VAEntrypointVLD\n      VAProfileHEVCMain : VAEntrypointVLD\n",
-			"bluetoothctl show":                    "Controller AA:11:22:33:44:55\n\tName: AegisTV\n\tPowered: yes\n",
-			"bluetoothctl devices":                 "Device F4:93:9F:11:22:33 Xbox Wireless Controller\nDevice C8:2B:96:44:55:66 Bocina BT\n",
-			"bluetoothctl devices Paired":          "Device F4:93:9F:11:22:33 Xbox Wireless Controller\n",
-			"bluetoothctl devices Connected":       "Device F4:93:9F:11:22:33 Xbox Wireless Controller\n",
+			"vainfo --display drm":                   "vainfo: Driver version: Intel iHD driver for Intel(R) Gen Graphics - 21.2.3\n      VAProfileH264Main : VAEntrypointVLD\n      VAProfileHEVCMain : VAEntrypointVLD\n",
+			"bluetoothctl show":                      "Controller AA:11:22:33:44:55\n\tName: AegisTV\n\tPowered: yes\n",
+			"bluetoothctl devices":                   "Device F4:93:9F:11:22:33 Xbox Wireless Controller\nDevice C8:2B:96:44:55:66 Bocina BT\n",
+			"bluetoothctl devices Paired":            "Device F4:93:9F:11:22:33 Xbox Wireless Controller\n",
+			"bluetoothctl devices Connected":         "Device F4:93:9F:11:22:33 Xbox Wireless Controller\n",
 			"bluetoothctl connect C8:2B:96:44:55:66": "Connection successful\n",
-			"pactl info":                           "Server Name: PulseAudio (on PipeWire 1.0.1)\nDefault Sink: alsa_output.pci-0000_00_0e.0.hdmi-stereo\n",
+			"pactl info":                             "Server Name: PulseAudio (on PipeWire 1.0.1)\nDefault Sink: alsa_output.pci-0000_00_0e.0.hdmi-stereo\n",
 			"pactl list sinks": "Sink #42\n\tName: alsa_output.pci-0000_00_0e.0.analog-stereo\n\tDescription: Built-in Audio Analog Stereo\n\tVolume: front-left: 52428 / 80%\n" +
 				"Sink #43\n\tName: alsa_output.pci-0000_00_0e.0.hdmi-stereo\n\tDescription: Gemini Lake HDMI/DP Audio\n\tVolume: front-left: 52428 / 80%\n",
 			"pactl get-sink-volume @DEFAULT_SINK@": "Volume: front-left: 52428 /  80% / -5.81 dB\n",

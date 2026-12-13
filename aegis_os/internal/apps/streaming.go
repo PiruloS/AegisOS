@@ -1,6 +1,8 @@
 package apps
 
 import (
+	"errors"
+	"net/url"
 	"strings"
 
 	"aegis/internal/state"
@@ -19,7 +21,46 @@ func StreamingTemplates() []ManifestAppEntry {
 		{ID: "stream_prime", Name: "Prime Video", Kind: "webapp", URL: "https://www.primevideo.com", Color: "#00A8E1", Widevine720p: true},
 		{ID: "stream_crunchyroll", Name: "Crunchyroll", Kind: "webapp", URL: "https://www.crunchyroll.com", Color: "#F47521"},
 		{ID: "stream_pluto", Name: "Pluto TV", Kind: "webapp", URL: "https://pluto.tv", Color: "#FFD400"},
+		// R2 (P1-10). R3 (B-4): Widevine720p is true only for Netflix, Disney+, Max and Prime Video (known L3 720p cap). Spotify, Apple TV+ and Paramount+ stay false until a real-TV test says otherwise.
+		{ID: "stream_twitch", Name: "Twitch", Kind: "webapp", URL: "https://www.twitch.tv", Color: "#9146FF"},
+		{ID: "stream_spotify", Name: "Spotify", Kind: "webapp", URL: "https://open.spotify.com", Color: "#1DB954"},
+		{ID: "stream_ytmusic", Name: "YouTube Music", Kind: "webapp", URL: "https://music.youtube.com", Color: "#FF0033"},
+		{ID: "stream_kick", Name: "Kick", Kind: "webapp", URL: "https://kick.com", Color: "#53FC18"},
+		{ID: "stream_appletv", Name: "Apple TV+", Kind: "webapp", URL: "https://tv.apple.com", Color: "#1D1D1F"},
+		{ID: "stream_paramount", Name: "Paramount+", Kind: "webapp", URL: "https://www.paramountplus.com", Color: "#0064FF"},
+		{ID: "stream_stremio", Name: "Stremio", Kind: "webapp", URL: "https://web.stremio.com", Color: "#7B5BF5"},
 	}
+}
+
+// AddMediaServerApp adds a shortcut to the user's own Jellyfin or Plex server. kind is "jellyfin" or "plex";
+// address is what the user typed (192.168.1.20, nas.local:8096 or a full URL). Only https or a local-network
+// address is accepted (CreateCustomApp enforces it). Errors: invalid_kind, empty_url and CreateCustomApp's errors.
+func AddMediaServerApp(kind, address, statePath string) (state.CustomWebApp, error) {
+	addr := strings.TrimSpace(address)
+	if addr == "" {
+		return state.CustomWebApp{}, errors.New("empty_url")
+	}
+	var name, color, port, path string
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "jellyfin":
+		name, color, port = "Jellyfin", "#00A4DC", "8096"
+	case "plex":
+		name, color, port, path = "Plex", "#E5A00D", "32400", "/web"
+	default:
+		return state.CustomWebApp{}, errors.New("invalid_kind")
+	}
+	if !strings.Contains(addr, "://") {
+		host := addr
+		if !strings.Contains(strings.TrimSuffix(host, "/"), ":") {
+			host = strings.TrimSuffix(host, "/") + ":" + port
+		}
+		addr = "http://" + host
+	}
+	if u, err := url.Parse(addr); err == nil && (u.Path == "" || u.Path == "/") {
+		addr = strings.TrimSuffix(addr, "/") + path
+	}
+	capp, _, err := CreateCustomApp(addr, name, color, statePath)
+	return capp, err
 }
 
 // AddStreamingApps installs the seven streaming templates into state.json without any network access.

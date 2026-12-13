@@ -81,8 +81,8 @@ func TestPowerPrefsDefaultsAndChoices(t *testing.T) {
 	if p := EffectivePower(Load(sp)); p.IdleOffMin != 30 || p.Profile != "saver" || !p.WOL {
 		t.Fatalf("saved: %+v", p)
 	}
-	if _, err := SetUIOverscan(sp, 11); err == nil {
-		t.Fatal("overscan max 10")
+	if _, err := SetUIOverscan(sp, 16); err == nil {
+		t.Fatal("overscan max 15")
 	}
 	if st, err := SetUIOverscan(sp, 10); err != nil || st.UIOverscan != 10 || EffectivePower(st).IdleOffMin != 30 {
 		t.Fatalf("%v %+v", err, st)

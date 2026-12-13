@@ -46,32 +46,32 @@ var BiosCatalog = []BiosEntry{
 	{File: "scph7001.bin", Label: "PlayStation EE.UU. v4.1", Systems: []string{"ps1"}, Level: BiosRecommended, Group: "ps1", MD5: []string{"1e68c231d0896b7eadcad1d7d8e76129"}},
 	{File: "scph101.bin", Label: "PS one v4.4", Systems: []string{"ps1"}, Level: BiosRecommended, Group: "ps1", MD5: []string{"6e3735ff4c7dc899ee98981385f6f3d0"}},
 	{File: "PSXONPSP660.bin", Label: "PlayStation (extraida de PSP)", Systems: []string{"ps1"}, Level: BiosRecommended, Group: "ps1", MD5: []string{"c53ca5908936d412331790f4426c6c33"}},
-	{File: "scph5500.bin", Label: "PlayStation Japon", Systems: []string{"ps1"}, Level: BiosRecommended, Group: "ps1"},
+	{File: "scph5500.bin", Label: "PlayStation Japon", Systems: []string{"ps1"}, Level: BiosRecommended, Group: "ps1", MD5: []string{"8dd7d5296a650fac7319bce665a6a53c"}},
 	{File: "scph5502.bin", Label: "PlayStation Europa", Systems: []string{"ps1"}, Level: BiosRecommended, Group: "ps1"},
 
 	{File: "dc/dc_boot.bin", Label: "Dreamcast", Systems: []string{"dreamcast"}, Level: BiosOptional, MD5: []string{"e10c53c2f8b90bab96ead2d368858623"}},
-	{File: "dc/dc_flash.bin", Label: "Dreamcast (memoria flash)", Systems: []string{"dreamcast"}, Level: BiosOptional},
+	{File: "dc/dc_flash.bin", Label: "Dreamcast (memoria flash)", Systems: []string{"dreamcast"}, Level: BiosOptional, MD5: []string{"0a93f7940c455905bea6e392dfde92a4"}},
 	{File: "dc/naomi.zip", Label: "NAOMI", Systems: []string{"naomi"}, Level: BiosRequired},
 	{File: "dc/awbios.zip", Label: "Atomiswave", Systems: []string{"atomiswave"}, Level: BiosRequired},
 
-	{File: "bios_CD_U.bin", Label: "Sega CD EE.UU.", Systems: []string{"segacd"}, Level: BiosRequired, Group: "segacd", MD5: []string{"854b9150240a198070150e4566ae1290"}},
+	{File: "bios_CD_U.bin", Label: "Sega CD EE.UU.", Systems: []string{"segacd"}, Level: BiosRequired, Group: "segacd", MD5: []string{"854b9150240a198070150e4566ae1290", "2efd74e3232ff260e371b99f84024f7f"}},
 	{File: "bios_CD_E.bin", Label: "Mega CD Europa", Systems: []string{"segacd"}, Level: BiosRequired, Group: "segacd", MD5: []string{"e66fa1dc5820d254611fdcdba0662372"}},
 	{File: "bios_CD_J.bin", Label: "Mega CD Japon", Systems: []string{"segacd"}, Level: BiosRequired, Group: "segacd", MD5: []string{"278a9397d192149e84e820ac621a8edd"}},
 
 	{File: "syscard3.pce", Label: "PC Engine CD", Systems: []string{"pce"}, Level: BiosRequired, DiscOnly: true, MD5: []string{"38179df8f4ac870017db21ebcbf53114"}},
-	{File: "syscard2.pce", Label: "PC Engine CD v2", Systems: []string{"pce"}, Level: BiosOptional},
-	{File: "syscard1.pce", Label: "PC Engine CD v1", Systems: []string{"pce"}, Level: BiosOptional},
+	{File: "syscard2.pce", Label: "PC Engine CD v2", Systems: []string{"pce"}, Level: BiosOptional, MD5: []string{"0754f903b52e3b3342202bdafb13efa5"}},
+	{File: "syscard1.pce", Label: "PC Engine CD v1", Systems: []string{"pce"}, Level: BiosOptional, MD5: []string{"2b8cb4f87580683eb4d760e4ed210813"}},
 	{File: "lynxboot.img", Label: "Atari Lynx", Systems: []string{"lynx"}, Level: BiosRequired, MD5: []string{"fcd403db69f54290b51035d82f835e7b"}},
 
 	{File: "5200.rom", Label: "Atari 5200", Systems: []string{"atari5200"}, Level: BiosRequired, MD5: []string{"281f20ea4320404ec820fb7ec0693b38"}},
 	{File: "7800 BIOS (U).rom", Label: "Atari 7800 EE.UU.", Systems: []string{"atari7800"}, Level: BiosOptional, Group: "a7800"},
 	{File: "7800 BIOS (E).rom", Label: "Atari 7800 Europa", Systems: []string{"atari7800"}, Level: BiosOptional, Group: "a7800"},
-	{File: "exec.bin", Label: "Intellivision (exec)", Systems: []string{"intellivision"}, Level: BiosRecommended},
-	{File: "grom.bin", Label: "Intellivision (grom)", Systems: []string{"intellivision"}, Level: BiosRecommended},
+	{File: "exec.bin", Label: "Intellivision (exec)", Systems: []string{"intellivision"}, Level: BiosRecommended, MD5: []string{"62e761035cb657903761800f4437b8af"}},
+	{File: "grom.bin", Label: "Intellivision (grom)", Systems: []string{"intellivision"}, Level: BiosRecommended, MD5: []string{"0cd5946c6473e42e8e4c2137785e427f"}},
 	{File: "Machines", Label: "blueMSX (carpeta Machines)", Systems: []string{"msx", "colecovision"}, Level: BiosRecommended, Dir: true},
 	{File: "neocdz.zip", Label: "Neo Geo CD", Systems: []string{"neogeo"}, Level: BiosOptional},
-	{File: "sega_101.bin", Label: "Saturn Japon", Systems: []string{"saturn"}, Level: BiosRequired, Group: "saturn"},
-	{File: "mpr-17933.bin", Label: "Saturn EE.UU./Europa", Systems: []string{"saturn"}, Level: BiosRequired, Group: "saturn"},
+	{File: "sega_101.bin", Label: "Saturn Japon", Systems: []string{"saturn"}, Level: BiosRequired, Group: "saturn", MD5: []string{"85ec9ca47d8f6807718151cbcca8b964"}},
+	{File: "mpr-17933.bin", Label: "Saturn EE.UU./Europa", Systems: []string{"saturn"}, Level: BiosRequired, Group: "saturn", MD5: []string{"3240872c70984b6cbfda1586cab68dbe"}},
 
 	{File: "gba_bios.bin", Label: "Game Boy Advance", Systems: []string{"gba"}, Level: BiosOptional, MD5: []string{"a860e8c0b6d573d191e4ec7db1b1e4f6"}},
 	{File: "gb_bios.bin", Label: "Game Boy", Systems: []string{"gb"}, Level: BiosOptional, MD5: []string{"32fbbd84168d3482956eb3c5051637f5"}},
@@ -145,6 +145,7 @@ func (r *Repository) InstallBios(src, relDirHint string) (BiosInstall, error) {
 // InstallBiosAs is InstallBios for a file whose own name is not the catalog name (found by checksum): asName
 // is the catalog name it is stored under.
 func (r *Repository) InstallBiosAs(src, relDirHint, asName string) (BiosInstall, error) {
+	defer r.resetHealSoon() // R5 B-1: the "falta BIOS" badge must not wait 5 s after an import
 	base := filepath.Base(src)
 	if asName != "" {
 		base, relDirHint = asName, ""
@@ -338,6 +339,7 @@ type BiosGap struct {
 
 // BiosGaps lists missing required or recommended firmware for the systems that have at least one game.
 func BiosGaps(r *Repository, gameCounts map[string]int) []BiosGap {
+	r.healBios()
 	var gaps []BiosGap
 	for _, spec := range SystemsOrder {
 		if gameCounts[spec.Key] == 0 {
@@ -396,6 +398,7 @@ func (r *Repository) biosEntryPresent(e BiosEntry, romPath string) bool {
 // It joins the spec RequiredBios with every "required" catalog entry of the system; entries of one Group satisfy
 // each other, and DiscOnly entries count only when romPath is a disc image.
 func (r *Repository) MissingRequiredBios(sysKey, romPath string) []string {
+	r.healBiosSoon()
 	var missing []string
 	add := func(files ...string) {
 		for _, f := range files {

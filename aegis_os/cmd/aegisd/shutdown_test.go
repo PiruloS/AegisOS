@@ -185,3 +185,23 @@ func TestPowerKeyAckedNoAnswerPowersOffOnce(t *testing.T) {
 		t.Fatalf("power off count = %d, want 1", atomic.LoadInt32(off))
 	}
 }
+
+func TestShutdownStopsAppsUnmountsThenForcesAndLogsSteps(t *testing.T) {
+	p, f, _ := newFake(false)
+	var steps []string
+	stopped := false
+	p.stop = func() { stopped = true }
+	p.mounts = true
+	p.step = func(s string) { steps = append(steps, s) }
+	p.do("poweroff")
+	if !stopped {
+		t.Fatal("apps not stopped")
+	}
+	got := strings.Join(f.calls, "|")
+	if !strings.Contains(got, "sudo -n umount -a -r|sudo -n /sbin/poweroff -f") {
+		t.Fatalf("umount must come right before -f: %s", got)
+	}
+	if len(steps) < 4 || !strings.HasPrefix(steps[0], "poweroff start") {
+		t.Fatalf("steps = %v", steps)
+	}
+}

@@ -37,6 +37,11 @@ func TestLandingShowsAPKButtonFirst(t *testing.T) {
 	if !strings.Contains(b, "permite instalar apps desconocidas para el navegador") {
 		t.Fatalf("install hint missing")
 	}
+	// 0.9.0: APK 1.2.4 has a new signature; the old app must be uninstalled first (es + en, next to the button)
+	sig := strings.Index(b, "desinstálala primero (la firma cambió)")
+	if sig < btn || !strings.Contains(b, "uninstall it first (the signature changed)") {
+		t.Fatalf("signature notice missing or before the button")
+	}
 }
 
 func TestLandingWithoutAPKShowsNotice(t *testing.T) {

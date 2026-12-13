@@ -12,13 +12,16 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"aegis/internal/apps"
 	"aegis/internal/qr"
 	"aegis/internal/uinput"
 	"aegis/internal/webui"
@@ -38,11 +41,26 @@ const (
 	apkName         = "AegisRemote.apk"
 )
 
+// setClipboard puts text in the X clipboard (xclip). Tests replace it.
+var setClipboard = apps.SetClipboard
+
+// clipboardAvailable says whether xclip is on the TV. Without it a long text cannot be pasted (review R4-c B-3).
+var clipboardAvailable = func() bool {
+	_, err := exec.LookPath("xclip")
+	return err == nil
+}
+
 // RemoteEvent represents a high-level action routed from a phone to the TV UI.
 type RemoteEvent struct {
 	Type  string `json:"type"`
 	Value string `json:"value"`
 	Extra string `json:"extra,omitempty"`
+}
+
+// PairedPhone is one connected phone: its address and the unix second it connected.
+type PairedPhone struct {
+	IP    string `json:"ip"`
+	Since int64  `json:"since"`
 }
 
 // RemoteSnapshot is exposed to the local UI over /tmp/aegisd.sock.
@@ -72,6 +90,8 @@ type RemoteSnapshot struct {
 	PairURL    string `json:"pair_url,omitempty"`
 	PairQRSize int    `json:"pair_qr_size,omitempty"`
 	PairQRBits string `json:"pair_qr_bits,omitempty"`
+	// PairedPhones lists the phones connected now (R3). Loopback only: the web status clears it.
+	PairedPhones []PairedPhone `json:"paired_phones,omitempty"`
 	// Power (wave 7): Wake-on-LAN data for the phone app. Absent when the TV has no power hook.
 	Power *PowerStatus `json:"power,omitempty"`
 }
@@ -99,6 +119,10 @@ type Config struct {
 	RegisterHTTPRoutes func(*http.ServeMux)
 	// PowerStatus fills RemoteSnapshot.Power. It must be quick (Snapshot runs often) and must not call the Server.
 	PowerStatus func() PowerStatus
+	// CursorMode returns the TV's cursor mode ("auto", "always", "hidden"). Nil means "auto".
+	CursorMode func() string
+	// ListApps returns the apps the TV really has (web apps and tools) for the phone's Apps tab (cmd "apps").
+	ListApps func() []AppInfo
 	// PINRequired says whether the web pages and the TCP remote must ask for the PIN. Nil means no: the PIN is
 	// optional and off by default. SetPINRequired stores the choice (used by the security switch on the home page).
 	PINRequired    func() bool
@@ -135,12 +159,32 @@ type Server struct {
 	udpConn   net.PacketConn
 	stopCh    chan struct{}
 	stopOnce  sync.Once
+
+	evOnce sync.Once        // starts the worker that runs OnEvent
+	evq    chan RemoteEvent // events waiting for OnEvent (R4)
+
+	textOnce  sync.Once      // starts the worker that types or pastes the phone's text (B-1)
+	textq     chan [2]string // waiting text ops: {op, value}
+	bcastOnce sync.Once      // starts the worker that sends console lines to the phones
+	bcast     chan string    // console lines waiting to be sent (R4)
+
+	tvCursorKnown   bool // R4-c M-3: the TV told us (cursor_state) whether it draws the cursor
+	tvCursorVisible bool
+	tvCursorAt      time.Time // R5 B-3: a report older than tvCursorTTL is stale (the TV sends one every 20 s)
+	appsAt          time.Time // R4-c B-1: the last "apps" answer is reused for appsCacheFor
+	appsLine        string
+	cursorHidden    bool      // R4: the TV was told to hide its cursor; a real move clears it
+	lastMove        time.Time // R4: last real move; the TV shows the cursor 30 s after it (keymap.hpp kCursorShowMs)
+	hideUntil       time.Time // R4: late moves (UDP can pass the TCP hide) are dropped until this time
 }
 
 type tcpClient struct {
 	conn net.Conn
 	wmu  sync.Mutex
 	bw   *bufio.Writer
+	// ip and since are set under Server.mu once the phone passed the PIN (R3: paired_phones in the snapshot).
+	ip    string
+	since int64
 }
 
 func (c *tcpClient) writeLine(s string) error {
@@ -284,7 +328,7 @@ func (s *Server) Start() error {
 	}
 	// Every page and API sits behind the pairing PIN (see requireAuth).
 	s.httpSrv = &http.Server{
-		Handler:           withRequestDeadlines(s.requireAuth(mux)),
+		Handler:           withRequestDeadlines(s.protect(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
@@ -463,6 +507,14 @@ func (s *Server) Snapshot() RemoteSnapshot {
 		v := s.cfg.PowerStatus()
 		pw = &v
 	}
+	// R4: the network card scan and the APK stat are system calls. They ran under s.mu, so every phone command
+	// that needs s.mu (mouse, mode, launch) and every UDP mouse packet waited behind each TV poll. Take them first.
+	ipStr := LocalIP().String()
+	privStr := ""
+	if p := privateIP(); p != nil {
+		privStr = p.String()
+	}
+	apkOK, apkLen := s.apkInfo()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	count := 0
@@ -471,13 +523,7 @@ func (s *Server) Snapshot() RemoteSnapshot {
 			count++
 		}
 	}
-	ipStr := LocalIP().String()
-	privStr := ""
-	if p := privateIP(); p != nil {
-		privStr = p.String()
-	}
 	hPort := s.boundHTTPPort()
-	apkOK, apkLen := s.apkInfo()
 	c := &s.qrCache
 	tPort := s.boundTCPPort()
 	if !c.ok || c.ip != ipStr || c.priv != privStr || c.port != hPort || c.tcpPort != tPort || c.pin != s.pin || c.apkOK != apkOK || c.apkLen != apkLen {
@@ -498,7 +544,15 @@ func (s *Server) Snapshot() RemoteSnapshot {
 	}
 	qrSize, qrBits := c.qrSize, c.qrBits
 	apkURL, apkSize, apkBits := c.apkURL, c.apkSize, c.apkBits
+	var phones []PairedPhone
+	for cl := range s.writers {
+		phones = append(phones, PairedPhone{IP: cl.ip, Since: cl.since})
+	}
+	sort.Slice(phones, func(i, j int) bool {
+		return phones[i].Since < phones[j].Since || (phones[i].Since == phones[j].Since && phones[i].IP < phones[j].IP)
+	})
 	return RemoteSnapshot{
+		PairedPhones:   phones,
 		Power:          pw,
 		APKURL:         apkURL,
 		APKQRSize:      apkSize,
@@ -539,8 +593,27 @@ func (s *Server) emitEvent(typ, val, extra string) {
 	}
 	cb := s.cfg.OnEvent
 	s.mu.Unlock()
-	if cb != nil {
-		cb(ev)
+	if cb == nil {
+		return
+	}
+	// R4: OnEvent stops the game or opens an app (it can take seconds). It used to run here, inside the loop that
+	// reads the phone, so one "home" or "launch" froze every button behind it. A single worker keeps the order.
+	s.evOnce.Do(func() {
+		s.evq = make(chan RemoteEvent, 64)
+		go func() {
+			for {
+				select {
+				case e := <-s.evq:
+					cb(e)
+				case <-s.stopCh:
+					return
+				}
+			}
+		}()
+	})
+	select {
+	case s.evq <- ev:
+	default: // 64 waiting: the phone is far ahead of the TV, drop the newest instead of blocking the phone
 	}
 }
 
@@ -552,16 +625,36 @@ func (s *Server) NotifyConsole(systemKey string) {
 	}
 	s.mu.Lock()
 	s.console = norm
-	clients := make([]*tcpClient, 0, len(s.writers))
-	for c := range s.writers {
-		clients = append(clients, c)
-	}
 	s.mu.Unlock()
 
 	msgBytes, _ := json.Marshal(map[string]string{"event": "console", "system": norm})
-	line := string(msgBytes)
-	for _, c := range clients {
-		_ = c.writeLine(line)
+	// R4: a phone that left the Wi-Fi without closing keeps its socket for a while, and each write to it waits up to
+	// 5 s. This ran in the caller (the TV request, or the loop that reads another phone), so it froze them. One
+	// worker now sends the lines, in order, and the caller returns at once.
+	s.bcastOnce.Do(func() {
+		s.bcast = make(chan string, 32)
+		go func() {
+			for {
+				select {
+				case line := <-s.bcast:
+					s.mu.Lock()
+					clients := make([]*tcpClient, 0, len(s.writers))
+					for c := range s.writers {
+						clients = append(clients, c)
+					}
+					s.mu.Unlock()
+					for _, c := range clients {
+						_ = c.writeLine(line)
+					}
+				case <-s.stopCh:
+					return
+				}
+			}
+		}()
+	})
+	select {
+	case s.bcast <- string(msgBytes):
+	default: // 32 waiting: the console already changed again, the newest state is in s.console
 	}
 }
 
@@ -635,6 +728,87 @@ func (s *Server) SetCursorSpeed(speed int) {
 	s.mu.Lock()
 	s.cursorSpeed = speed
 	s.mu.Unlock()
+}
+
+// hideCursor is the "mouse_hide" command: the phone turned the gyro off. Moves that were already sent (UDP can pass
+// the TCP line) are dropped for 400 ms, and the event {cursor, hide} tells the TV to hide its virtual cursor.
+func (s *Server) hideCursor() {
+	s.mu.Lock()
+	s.hideUntil = time.Now().Add(400 * time.Millisecond)
+	s.cursorHidden = true
+	s.mu.Unlock()
+	s.emitEvent("cursor", "hide", "")
+}
+
+// cursorShowWindow is how long after a real move the server still thinks the TV shows its cursor. The TV shows it
+// 30 s (ui/src/keymap.hpp kCursorShowMs) counted from when it sees the move, a little later than here, so 5 s of
+// margin: a wrong guess then sends Enter (safe) and never a click on a cursor nobody sees.
+const cursorShowWindow = 25 * time.Second
+
+// cursorVisible is what the TV shows (M-7). Mode "always" (state cursor_mode, via Config.CursorMode) shows it until a
+// navigation press hides it; "auto" and "hidden" show it only for cursorShowWindow after a real move.
+func (s *Server) cursorVisible() bool {
+	always := s.cfg.CursorMode != nil && s.cfg.CursorMode() == "always"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cursorHidden {
+		return false
+	}
+	if s.tvCursorKnown { // R4-c M-3: what the TV really draws beats every guess
+		if time.Since(s.tvCursorAt) > tvCursorTTL {
+			return false // the TV went quiet (closed?): never click, the phone sends Enter
+		}
+		return s.tvCursorVisible
+	}
+	if always {
+		return true
+	}
+	return !s.lastMove.IsZero() && time.Since(s.lastMove) < cursorShowWindow
+}
+
+// tvCursorTTL: without a new report in this time the TV state counts as not visible (the TV repeats it every 20 s).
+const tvCursorTTL = 60 * time.Second
+
+// SetTVCursor is the TV telling the server, when it changes, whether the cursor is drawn (aegisd command
+// cursor_state). Until it arrives the server guesses (cursorVisible). A click is sent only while this says visible.
+func (s *Server) SetTVCursor(visible bool) {
+	s.mu.Lock()
+	s.tvCursorKnown = true
+	s.tvCursorVisible = visible
+	s.tvCursorAt = time.Now()
+	s.mu.Unlock()
+}
+
+// ForgetTVCursor drops what the TV said (the TV restarted): back to guessing.
+func (s *Server) ForgetTVCursor() {
+	s.mu.Lock()
+	s.tvCursorKnown = false
+	s.mu.Unlock()
+}
+
+// noteNav is called for every navigation press (d-pad, A/B, keys, media, sticks). The cursor hides at once and
+// comes back only with a real mouse, touchpad or gyro move. One event per hide, not one per press.
+func (s *Server) noteNav() {
+	s.mu.Lock()
+	was := s.cursorHidden
+	s.cursorHidden = true
+	s.mu.Unlock()
+	if !was {
+		s.emitEvent("cursor", "hide", "")
+	}
+}
+
+// moveSuppressed is true while late moves after a hide must be dropped. A move after that window is real
+// (the user touched the trackpad), so it ends the hidden state.
+func (s *Server) moveSuppressed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if time.Now().Before(s.hideUntil) {
+		return true
+	}
+	s.cursorHidden = false
+	s.lastMove = time.Now()
+	return false
 }
 
 func (s *Server) getCursorSpeed() int {
@@ -717,10 +891,7 @@ func (s *Server) runDiscoveryLoop() {
 			"port": s.boundTCPPort(),
 			"http": HTTPPort,
 		}
-		// With the PIN on, never hand it out. With it off, same as before.
-		if !s.pinRequired() {
-			info["pin"] = s.GetPIN()
-		}
+		// S-1: the PIN never travels over UDP, on or off. The phone reads it from the QR or the TV.
 		reply, _ := json.Marshal(info)
 		_, _ = s.udpConn.WriteTo(reply, addr)
 	}
@@ -835,6 +1006,7 @@ func (s *Server) handleTCPClient(conn net.Conn) {
 				authed = true
 				_ = conn.SetReadDeadline(time.Time{}) // keep-alive probes watch the connection from here
 				s.mu.Lock()
+				client.ip, client.since = remoteIP, time.Now().Unix()
 				s.writers[client] = struct{}{}
 				consoleNow := s.console
 				s.mu.Unlock()
@@ -867,15 +1039,23 @@ func (s *Server) handleAuthedCommand(cmd string, req map[string]any, c *tcpClien
 	case "ping":
 		_ = c.writeLine(`{"ok":true,"cmd":"pong"}`)
 	case "mouse_move":
-		if s.isInGame() {
-			return
-		}
 		dx := clampInt(optInt(req, "dx", 0), -400, 400)
 		dy := clampInt(optInt(req, "dy", 0), -400, 400)
-		if (dx != 0 || dy != 0) && s.sink != nil {
+		// M-8: an empty move must not end the hidden state nor renew lastMove, so it is checked before moveSuppressed.
+		if dx == 0 && dy == 0 {
+			return
+		}
+		if s.isInGame() || s.moveSuppressed() {
+			return
+		}
+		if s.sink != nil {
 			sx, sy := scaleMouseDelta(dx, dy, s.getCursorSpeed())
 			s.sink.MoveMouse(sx, sy)
 		}
+	case "mouse_hide":
+		// R4: the phone turned the gyro off. Drop the moves still on the way and tell the TV to hide its cursor.
+		s.hideCursor()
+		_ = c.writeLine(`{"ok":true}`)
 	case "mouse_btn":
 		if s.isInGame() {
 			_ = c.writeLine(`{"ok":true}`)
@@ -902,12 +1082,18 @@ func (s *Server) handleAuthedCommand(cmd string, req map[string]any, c *tcpClien
 		code := optInt(req, "code", -1)
 		down := optBool(req, "down", false)
 		if slot > 0 && ((code >= 304 && code <= 318) || (code >= 544 && code <= 547)) && s.sink != nil {
+			if down {
+				s.noteNav()
+			}
 			s.sink.PadBtn(slot, uinput.PhoneToPadCode(uint16(code)), down)
 		}
 	case "pad_hat":
 		hx := clampInt(optInt(req, "hx", 0), -1, 1)
 		hy := clampInt(optInt(req, "hy", 0), -1, 1)
 		if slot > 0 && s.sink != nil {
+			if hx != 0 || hy != 0 {
+				s.noteNav()
+			}
 			s.sink.PadHat(slot, int32(hx), int32(hy))
 			s.syncDpadButtons(slot, hx, hy)
 		}
@@ -915,6 +1101,9 @@ func (s *Server) handleAuthedCommand(cmd string, req map[string]any, c *tcpClien
 		x := clampInt(optInt(req, "x", 0), -32767, 32767)
 		y := clampInt(optInt(req, "y", 0), -32767, 32767)
 		if slot > 0 && s.sink != nil {
+			if x > 12000 || x < -12000 || y > 12000 || y < -12000 {
+				s.noteNav()
+			}
 			s.sink.PadAxis(slot, int32(x), int32(y))
 		}
 	case "pad_axis2":
@@ -931,12 +1120,19 @@ func (s *Server) handleAuthedCommand(cmd string, req map[string]any, c *tcpClien
 			s.emitEvent("home", "home", "")
 		}
 		if linuxCode, ok := AndroidKeyToLinux(code); ok && s.sink != nil {
-			s.sink.KeyTap(linuxCode)
+			if code == 23 && s.cursorVisible() {
+				// OK is the only click: with the cursor on screen it clicks there and keeps the cursor.
+				s.sink.MouseClick(0)
+			} else {
+				s.noteNav()
+				s.sink.KeyTap(linuxCode)
+			}
 		}
 		_ = c.writeLine(`{"ok":true}`)
 	case "media":
 		action, _ := req["action"].(string)
 		if s.sink != nil {
+			s.noteNav()
 			s.sink.KeyTap(ResolveMediaAction(action))
 		}
 		_ = c.writeLine(`{"ok":true}`)
@@ -947,9 +1143,17 @@ func (s *Server) handleAuthedCommand(cmd string, req map[string]any, c *tcpClien
 		}
 		s.emitEvent("dock", op, "")
 		_ = c.writeLine(`{"ok":true}`)
+	case "apps":
+		_ = c.writeLine(s.appsLineCached())
 	case "launch":
 		pkg, _ := req["pkg"].(string)
 		target := MapLaunchPackage(pkg)
+		// R4-c M-1/M-2: only an app the phone could see (visible, in the list) is launched. An invented or hidden id
+		// must not stop the running game nor switch the console.
+		if !s.launchAllowed(target) {
+			_ = c.writeLine(`{"ok":false,"error":"unknown_app"}`)
+			return
+		}
 		if target != "retroarch" {
 			s.NotifyConsole("tv")
 		}
@@ -977,11 +1181,16 @@ func (s *Server) handleAuthedCommand(cmd string, req map[string]any, c *tcpClien
 	case "text_live":
 		op, _ := req["op"].(string)
 		val, _ := req["value"].(string)
-		s.handleTextLive(op, val)
+		s.queueText(op, val)
 		_ = c.writeLine(`{"ok":true}`)
 	case "text":
 		val, _ := req["value"].(string)
-		s.handleTextLive("paste", val)
+		// R4-c B-3: without xclip only 240 letters are typed; say so instead of dropping the text.
+		if len(val) > 240 && !clipboardAvailable() {
+			_ = c.writeLine(`{"ok":false,"error":"text_too_long"}`)
+			return
+		}
+		s.queueText("paste", val)
 		_ = c.writeLine(`{"ok":true}`)
 	case "mode":
 		val, _ := req["value"].(string)
@@ -998,7 +1207,7 @@ func (s *Server) handleAuthedCommand(cmd string, req map[string]any, c *tcpClien
 	case "swipe_rel":
 		dx := clampInt(optInt(req, "dx", 0), -500, 500)
 		dy := clampInt(optInt(req, "dy", 0), -500, 500)
-		if s.sink != nil && (dx != 0 || dy != 0) {
+		if s.sink != nil && (dx != 0 || dy != 0) && !s.moveSuppressed() {
 			sx, sy := scaleMouseDelta(dx, dy, s.getCursorSpeed())
 			s.sink.MoveMouse(sx, sy)
 		}
@@ -1008,6 +1217,29 @@ func (s *Server) handleAuthedCommand(cmd string, req map[string]any, c *tcpClien
 			s.sink.MouseClick(0)
 		}
 		_ = c.writeLine(`{"ok":true}`)
+	}
+}
+
+// queueText runs handleTextLive on one worker, in order. B-1: setClipboard (xclip) can take up to 2 s, and it ran in
+// the loop that reads the phone, so every button behind a paste waited. One worker keeps "paste" before the "enter"
+// that follows it. When 64 are waiting the newest is dropped, as with the events.
+func (s *Server) queueText(op, val string) {
+	s.textOnce.Do(func() {
+		s.textq = make(chan [2]string, 64)
+		go func() {
+			for {
+				select {
+				case t := <-s.textq:
+					s.handleTextLive(t[0], t[1])
+				case <-s.stopCh:
+					return
+				}
+			}
+		}()
+	})
+	select {
+	case s.textq <- [2]string{op, val}:
+	default:
 	}
 }
 
@@ -1025,6 +1257,12 @@ func (s *Server) handleTextLive(op, val string) {
 	case "esc":
 		s.sink.KeyTap(1) // KEY_ESC
 	default:
+		// R4: the phone "text" command (op paste) goes through the X clipboard + Ctrl+V: long text and accents work.
+		// Without xclip it types letter by letter as before (240 chars at most).
+		if op == "paste" && val != "" && setClipboard(val) == nil {
+			s.sink.KeyCombo([]uint16{uinput.KeyLeftCtrl}, 47) // KEY_V
+			return
+		}
 		if len(val) == 0 || len(val) > 240 {
 			return
 		}
@@ -1104,6 +1342,8 @@ func (s *Server) landingAPK() string {
 	if ok, size := s.apkInfo(); ok {
 		return fmt.Sprintf(`<a class='btn main' id='apk' href='/%s' download>Descargar app AegisRemote (APK)</a>
 <p class='meta'>%.1f MB. Si el celular bloquea la instalacion, permite instalar apps desconocidas para el navegador.</p>
+<p class='meta warn' id='apksig'>Si ya tienes AegisRemote instalada, desinstálala primero (la firma cambió) y vuelve a emparejar con el QR.<br>
+<span lang='en'>If AegisRemote is already installed, uninstall it first (the signature changed) and pair again with the QR.</span></p>
 `, apkName, float64(size)/(1<<20))
 	}
 	return `<p class='meta warn' id='apk'>La app AegisRemote (APK) no esta en esta TV. Copiala a la carpeta de assets o actualiza Aegis OS.</p>
@@ -1114,6 +1354,7 @@ func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	snap := s.Snapshot()
 	if !isLoopback(r) {
+		snap.PairedPhones = nil
 		snap.PIN = ""                                              // the pairing PIN is shown on the TV only
 		snap.PairURL, snap.PairQRSize, snap.PairQRBits = "", 0, "" // the pair link and its QR carry the PIN
 	}
@@ -1187,9 +1428,6 @@ func (s *Server) handleUDPMove(msg, ip string) {
 	if over {
 		return
 	}
-	if s.isInGame() { // same rule as the TCP mouse_move
-		return
-	}
 	dx, err1 := strconv.Atoi(parts[2])
 	dy, err2 := strconv.Atoi(parts[3])
 	if err1 != nil || err2 != nil {
@@ -1197,7 +1435,10 @@ func (s *Server) handleUDPMove(msg, ip string) {
 	}
 	dx = clampInt(dx, -400, 400)
 	dy = clampInt(dy, -400, 400)
-	if dx == 0 && dy == 0 {
+	if dx == 0 && dy == 0 { // M-8: before moveSuppressed, same rule as the TCP mouse_move
+		return
+	}
+	if s.isInGame() || s.moveSuppressed() {
 		return
 	}
 	sx, sy := scaleMouseDelta(dx, dy, spd)
